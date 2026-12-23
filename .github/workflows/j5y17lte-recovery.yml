@@ -70,8 +70,12 @@ jobs:
           fi
           # Keep this device build on Nura's package feeds.
           sed -i '/^grep -qxF "\$repo"/d' packaging/postmarketos-ui-cheip/postmarketos-ui-cheip.post-install
-          # pmbootstrap configures sccache as Cargo's wrapper in this chroot.
-          sed -i 's/^makedepends="/makedepends="sccache /' packaging/cheip-shell/APKBUILD
+          # Cheip's Cargo.lock requires a newer compiler than Nura v26.06 ships.
+          rust=1.97.0-aarch64-unknown-linux-musl
+          shell_apkbuild=packaging/cheip-shell/APKBUILD
+          sed -i 's/^makedepends="/makedepends="rustup sccache /' "$shell_apkbuild"
+          sed -i "/^[[:space:]]*cargo fetch/i\              rustup toolchain install $rust --profile minimal" "$shell_apkbuild"
+          sed -i "s/^\\([[:space:]]*\\)cargo /\\1rustup run $rust cargo /" "$shell_apkbuild"
           sh scripts/pmaports-cheip.sh "$PMB_APORTS"
           test "$(pmbootstrap config ui)" = cheip
           pmbootstrap -y build --arch aarch64 cheip-shell postmarketos-ui-cheip
