@@ -71,11 +71,23 @@ jobs:
           # Keep this device build on Nura's package feeds.
           sed -i '/^grep -qxF "\$repo"/d' packaging/postmarketos-ui-cheip/postmarketos-ui-cheip.post-install
           # Cheip's Cargo.lock requires a newer compiler than Nura v26.06 ships.
-          rust=1.97.0-aarch64-unknown-linux-musl
-          shell_apkbuild=packaging/cheip-shell/APKBUILD
-          sed -i 's/^makedepends="/makedepends="rustup sccache /' "$shell_apkbuild"
-          sed -i "/^[[:space:]]*cargo fetch/i\              rustup toolchain install $rust --profile minimal" "$shell_apkbuild"
-          sed -i "s/^\\([[:space:]]*\\)cargo /\\1rustup run $rust cargo /" "$shell_apkbuild"
+          python3 - <<'PY'
+          from pathlib import Path
+
+          apkbuild = Path("packaging/cheip-shell/APKBUILD")
+          text = apkbuild.read_text()
+          text = text.replace('makedepends="', 'makedepends="rustup sccache ', 1)
+          toolchain = '$HOME/.rustup/toolchains/1.97.0-aarch64-unknown-linux-musl/bin'
+          text = text.replace('\tcargo ', f'\tPATH="{toolchain}:$PATH" cargo ')
+          fetch = f'\tPATH="{toolchain}:$PATH" cargo fetch --locked'
+          setup = (
+              '\tRUSTUP_INIT_SKIP_PATH_CHECK=yes rustup-init -y --no-modify-path '
+              '--profile minimal --default-host aarch64-unknown-linux-musl '
+              '--default-toolchain 1.97.0'
+          )
+          assert fetch in text
+          apkbuild.write_text(text.replace(fetch, setup + '\n' + fetch, 1))
+          PY
           sh scripts/pmaports-cheip.sh "$PMB_APORTS"
           test "$(pmbootstrap config ui)" = cheip
           pmbootstrap -y build --arch aarch64 cheip-shell postmarketos-ui-cheip
