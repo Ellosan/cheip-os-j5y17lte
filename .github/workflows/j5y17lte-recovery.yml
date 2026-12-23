@@ -1,7 +1,13 @@
-name: Cheip Galaxy J5 2017 recovery ZIP
+name: Cheip Galaxy J5 2017 installers
 
 on:
   workflow_dispatch:
+    inputs:
+      package:
+        description: Installer to build
+        type: choice
+        options: [recovery, odin]
+        default: odin
   push:
     branches: [main]
     paths:
@@ -15,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  recovery:
+  installers:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     env:
@@ -32,7 +38,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends kpartx openssl unzip
+          sudo apt-get install -y --no-install-recommends e2fsprogs kpartx openssl unzip
           pmb="$RUNNER_TEMP/pmbootstrap"
           work="$RUNNER_TEMP/pmbootstrap-work"
           aports="$work/cache_git/pmaports"
@@ -91,6 +97,7 @@ jobs:
           pmbootstrap -y build --arch aarch64 cheip-shell postmarketos-ui-cheip
 
       - name: Build and verify the recovery ZIP
+        if: ${{ github.event_name == 'push' || inputs.package == 'recovery' }}
         shell: bash
         run: |
           # The Android system partition is replaced. Userdata is not the target.
@@ -116,6 +123,44 @@ jobs:
           grep -Fx "FLASH_KERNEL='true'" <<< "$options"
           (cd dist && sha256sum "$installer" > "$installer.sha256")
 
+      - name: Build and verify the Odin AP archive
+        if: ${{ github.event_name == 'push' || inputs.package == 'odin' }}
+        shell: bash
+        run: |
+          pmbootstrap -y install --single-partition --no-sparse --filesystem ext4 \
+            --no-sshd --password 147147
+
+          native="$PMB_WORK/chroot_native"
+          raw="$native/home/pmos/rootfs/$DEVICE.img"
+          stage="$RUNNER_TEMP/odin-stage"
+          mkdir -p "$stage" odin
+          # Stock 16 GB SM-J530F layout: 32 MiB BOOT and 3 GiB SYSTEM.
+          test "$(sudo stat -c %s "$raw")" -le $((3 * 1024 * 1024 * 1024))
+          test "$(sudo blkid -p -s TYPE -o value "$raw")" = ext4
+          test "$(sudo blkid -p -s LABEL -o value "$raw")" = pmOS_root
+          sudo e2fsck -fn "$raw"
+          sudo debugfs -R 'stat /usr/bin/cheip-shell' "$raw" | grep -q '^Inode:'
+          sudo debugfs -R "dump /boot/boot.img $stage/boot.img" "$raw"
+          test "$(sudo stat -c %s "$stage/boot.img")" -le $((32 * 1024 * 1024))
+          test "$(sudo head -c 8 "$stage/boot.img")" = 'ANDROID!'
+          sudo grep -aFq 'samsung,j5y17lte' "$stage/boot.img"
+
+          # Encode with the extended Samsung sparse headers and verify a lossless round trip.
+          pmbootstrap -y chroot --add=android-tools,sm-sparse-image-tool -- sh -ec '
+            mkdir -p /tmp/cheip-odin
+            raw="/home/pmos/rootfs/$1.img"
+            img2simg "$raw" /tmp/cheip-odin/android-sparse.img
+            sm_sparse_image_tool samsungify --strategy 1 \
+              /tmp/cheip-odin/android-sparse.img /tmp/cheip-odin/system.img
+            simg2img /tmp/cheip-odin/system.img /tmp/cheip-odin/expanded.img
+            cmp "$raw" /tmp/cheip-odin/expanded.img
+          ' sh "$DEVICE"
+          sudo install -m 0644 "$native/tmp/cheip-odin/system.img" "$stage/system.img"
+          package=cheip-sm-j530f-ds-odin-ap.tar
+          tar --format=ustar -cf "odin/$package" -C "$stage" boot.img system.img
+          printf '%s\n' boot.img system.img | diff -u - <(tar -tf "odin/$package")
+          (cd odin && sha256sum "$package" | tee "$package.sha256")
+
       - name: Show pmbootstrap log on failure
         if: failure()
         run: |
@@ -124,8 +169,17 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'push' || inputs.package == 'recovery' }}
         with:
           name: cheip-sm-j530f-ds-recovery
           path: dist/
+          compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'push' || inputs.package == 'odin' }}
+        with:
+          name: cheip-sm-j530f-ds-odin-ap
+          path: odin/
           compression-level: 0
           if-no-files-found: error
