@@ -24,6 +24,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          repository: cheipstudio-cmyk/cheip-os
+          ref: v0.6.40
           persist-credentials: false
 
       - name: Set up pmbootstrap and the J5 device port
@@ -38,7 +40,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin" "$work/cache_git" "$HOME/.config"
           PYTHONPATH="$pmb" python3 -c 'from pmb.config import work_version; print(work_version)' > "$work/version"
           ln -s "$pmb/pmbootstrap.py" "$RUNNER_TEMP/bin/pmbootstrap"
-          python3 tools/patch_pmbootstrap.py "$pmb"
           git clone --depth 1 --branch "$PMAPORTS_BRANCH" \
             https://gitlab.nura.eco/nura/pmaports.git "$aports"
           git -C "$aports" fetch --depth 1 origin main:refs/remotes/origin/main
@@ -61,33 +62,30 @@ jobs:
           echo "PMB_WORK=$work" >> "$GITHUB_ENV"
           echo "PMB_APORTS=$aports" >> "$GITHUB_ENV"
 
-      - name: Add Cheip packages
+      - name: Verify and package Cheip 0.6.40 for ARM64
         shell: bash
         run: |
           test "$(pmbootstrap config device)" = "$DEVICE"
-          if ! grep -q '[0-9]' RELEASE; then
-            printf '%s\n' '0.0.0' > RELEASE
-          fi
-          # Keep this device build on Nura's package feeds.
-          sed -i '/^grep -qxF "\$repo"/d' packaging/postmarketos-ui-cheip/postmarketos-ui-cheip.post-install
-          # Cheip's Cargo.lock requires a newer compiler than Nura v26.06 ships.
-          python3 - <<'PY'
-          from pathlib import Path
+          test "$(tr -d '[:space:]' < RELEASE)" = 0.6.40
+          apk=cheip-shell-0.6.40-r0.apk
+          curl --fail --silent --show-error --location --retry 3 \
+            -o "$RUNNER_TEMP/$apk" \
+            "https://cheipstudio-cmyk.github.io/cheip-os/ota/stable/aarch64/$apk"
+          pmbootstrap -y chroot -- true
+          native="$PMB_WORK/chroot_native"
+          sudo install -D -m 0644 keys/cheip-os.rsa.pub "$native/tmp/cheip-keys/cheip-os.rsa.pub"
+          sudo install -m 0644 "$RUNNER_TEMP/$apk" "$native/tmp/$apk"
+          pmbootstrap -y chroot -- apk --keys-dir /tmp/cheip-keys verify "/tmp/$apk"
+          mkdir -p prebuilt
+          tar --ignore-zeros -xOzf "$RUNNER_TEMP/$apk" usr/bin/cheip-shell > prebuilt/cheip-shell-aarch64
+          test -s prebuilt/cheip-shell-aarch64
+          chmod 0755 prebuilt/cheip-shell-aarch64
+          git add -f prebuilt/cheip-shell-aarch64
+          git -c user.name='Cheip CI' -c user.email='actions@users.noreply.github.com' \
+            commit -m 'Include the verified ARM64 Cheip 0.6.40 release shell'
 
-          apkbuild = Path("packaging/cheip-shell/APKBUILD")
-          text = apkbuild.read_text()
-          text = text.replace('makedepends="', 'makedepends="rustup sccache ', 1)
-          toolchain = '$HOME/.rustup/toolchains/1.97.0-aarch64-unknown-linux-musl/bin'
-          text = text.replace('\tcargo ', f'\tPATH="{toolchain}:$PATH" cargo ')
-          fetch = f'\tPATH="{toolchain}:$PATH" cargo fetch --locked'
-          setup = (
-              '\tRUSTUP_INIT_SKIP_PATH_CHECK=yes rustup-init -y --no-modify-path '
-              '--profile minimal --default-host aarch64-unknown-linux-musl '
-              '--default-toolchain 1.97.0'
-          )
-          assert fetch in text
-          apkbuild.write_text(text.replace(fetch, setup + '\n' + fetch, 1))
-          PY
+          # Keep this J5 image on its Nura release package feeds.
+          sed -i '/^grep -qxF "\$repo"/d' packaging/postmarketos-ui-cheip/postmarketos-ui-cheip.post-install
           sh scripts/pmaports-cheip.sh "$PMB_APORTS"
           test "$(pmbootstrap config ui)" = cheip
           pmbootstrap -y build --arch aarch64 cheip-shell postmarketos-ui-cheip
@@ -100,10 +98,11 @@ jobs:
             --recovery-install-partition system --no-sshd --password 147147
           rootfs="$PMB_WORK/chroot_rootfs_$DEVICE"
           sudo test -x "$rootfs/usr/bin/cheip-shell"
+          sudo chroot "$rootfs" /lib/ld-musl-aarch64.so.1 --list /usr/bin/cheip-shell
           sudo grep -qx 'P:postmarketos-ui-cheip' "$rootfs/lib/apk/db/installed"
           sudo grep -qx "P:device-$DEVICE" "$rootfs/lib/apk/db/installed"
           sudo grep -qx 'P:linux-postmarketos-exynos7870' "$rootfs/lib/apk/db/installed"
-          mapfile -t zips < <(sudo find "$PMB_WORK/chroot_buildroot_aarch64/var/lib/postmarketos-android-recovery-installer" \
+          mapfile -t zips < <(sudo find "$PMB_WORK/chroot_native/var/lib/postmarketos-android-recovery-installer" \
             -maxdepth 2 -type f -name '*.zip')
           test "${#zips[@]}" -eq 1
           mkdir -p dist
@@ -111,6 +110,10 @@ jobs:
           sudo install -m 0644 "${zips[0]}" "dist/$installer"
           unzip -tq "dist/$installer"
           unzip -Z1 "dist/$installer" | grep -Fx 'META-INF/com/google/android/update-binary'
+          options="$(unzip -p "dist/$installer" chroot/install_options)"
+          grep -Fx "DEVICE='$DEVICE'" <<< "$options"
+          grep -Fx "INSTALL_PARTITION='system'" <<< "$options"
+          grep -Fx "FLASH_KERNEL='true'" <<< "$options"
           (cd dist && sha256sum "$installer" > "$installer.sha256")
 
       - name: Show pmbootstrap log on failure
