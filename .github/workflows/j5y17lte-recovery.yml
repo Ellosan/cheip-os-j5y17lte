@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 180
     env:
       DEVICE: samsung-j5y17lte
-      PMAPORTS_BRANCH: v25.06
+      PMAPORTS_BRANCH: v26.06
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,13 +34,14 @@ jobs:
           pmb="$RUNNER_TEMP/pmbootstrap"
           work="$RUNNER_TEMP/pmbootstrap-work"
           aports="$work/cache_git/pmaports"
-          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$pmb"
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git "$pmb"
           mkdir -p "$RUNNER_TEMP/bin" "$work/cache_git" "$HOME/.config"
           PYTHONPATH="$pmb" python3 -c 'from pmb.config import work_version; print(work_version)' > "$work/version"
           ln -s "$pmb/pmbootstrap.py" "$RUNNER_TEMP/bin/pmbootstrap"
           python3 tools/patch_pmbootstrap.py "$pmb"
           git clone --depth 1 --branch "$PMAPORTS_BRANCH" \
-            https://gitlab.postmarketos.org/postmarketOS/pmaports.git "$aports"
+            https://gitlab.nura.eco/nura/pmaports.git "$aports"
+          git -C "$aports" fetch --depth 1 origin main:refs/remotes/origin/main
           deviceinfo="$(find "$aports/device" -path "*/device-$DEVICE/deviceinfo" -print -quit)"
           test -f "$deviceinfo"
           grep -Fx 'deviceinfo_arch="aarch64"' "$deviceinfo"
@@ -67,6 +68,8 @@ jobs:
           if ! grep -q '[0-9]' RELEASE; then
             printf '%s\n' '0.0.0' > RELEASE
           fi
+          # Keep this device build on Nura's package feeds.
+          sed -i '/^grep -qxF "\$repo"/d' packaging/postmarketos-ui-cheip/postmarketos-ui-cheip.post-install
           sh scripts/pmaports-cheip.sh "$PMB_APORTS"
           test "$(pmbootstrap config ui)" = cheip
           pmbootstrap -y build --arch aarch64 cheip-shell postmarketos-ui-cheip
