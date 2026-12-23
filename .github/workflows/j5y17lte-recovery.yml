@@ -1,0 +1,106 @@
+name: Cheip Galaxy J5 2017 recovery ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/j5y17lte-recovery.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: j5y17lte-recovery
+  cancel-in-progress: true
+
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    env:
+      DEVICE: samsung-j5y17lte
+      PMAPORTS_BRANCH: v25.06
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up pmbootstrap and the J5 device port
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends kpartx openssl unzip
+          pmb="$RUNNER_TEMP/pmbootstrap"
+          work="$RUNNER_TEMP/pmbootstrap-work"
+          aports="$work/cache_git/pmaports"
+          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$pmb"
+          mkdir -p "$RUNNER_TEMP/bin" "$work/cache_git" "$HOME/.config"
+          ln -s "$pmb/pmbootstrap.py" "$RUNNER_TEMP/bin/pmbootstrap"
+          python3 tools/patch_pmbootstrap.py "$pmb"
+          git clone --depth 1 --branch "$PMAPORTS_BRANCH" \
+            https://gitlab.postmarketos.org/postmarketOS/pmaports.git "$aports"
+          deviceinfo="$(find "$aports/device" -path "*/device-$DEVICE/deviceinfo" -print -quit)"
+          test -f "$deviceinfo"
+          grep -Fx 'deviceinfo_arch="aarch64"' "$deviceinfo"
+          git -C "$pmb" rev-parse HEAD
+          git -C "$aports" rev-parse HEAD
+          cat > "$HOME/.config/pmbootstrap_v3.cfg" <<EOF
+          [pmbootstrap]
+          aports = $aports
+          work = $work
+          is_default_channel = False
+          device = $DEVICE
+          service_manager = openrc
+          user = cheip
+          hostname = cheip-j5
+          EOF
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "PMB_WORK=$work" >> "$GITHUB_ENV"
+          echo "PMB_APORTS=$aports" >> "$GITHUB_ENV"
+
+      - name: Add Cheip packages
+        shell: bash
+        run: |
+          test "$(pmbootstrap config device)" = "$DEVICE"
+          if ! grep -q '[0-9]' RELEASE; then
+            printf '%s\n' '0.0.0' > RELEASE
+          fi
+          sh scripts/pmaports-cheip.sh "$PMB_APORTS"
+          test "$(pmbootstrap config ui)" = cheip
+          pmbootstrap -y build --arch aarch64 cheip-shell postmarketos-ui-cheip
+
+      - name: Build and verify the recovery ZIP
+        shell: bash
+        run: |
+          # The Android system partition is replaced. Userdata is not the target.
+          pmbootstrap -y install --android-recovery-zip \
+            --recovery-install-partition system --no-sshd --password 147147
+          rootfs="$PMB_WORK/chroot_rootfs_$DEVICE"
+          sudo test -x "$rootfs/usr/bin/cheip-shell"
+          sudo grep -qx 'P:postmarketos-ui-cheip' "$rootfs/lib/apk/db/installed"
+          sudo grep -qx "P:device-$DEVICE" "$rootfs/lib/apk/db/installed"
+          sudo grep -qx 'P:linux-postmarketos-exynos7870' "$rootfs/lib/apk/db/installed"
+          mapfile -t zips < <(sudo find "$PMB_WORK/chroot_buildroot_aarch64/var/lib/postmarketos-android-recovery-installer" \
+            -maxdepth 2 -type f -name '*.zip')
+          test "${#zips[@]}" -eq 1
+          mkdir -p dist
+          installer=cheip-sm-j530f-ds-recovery.zip
+          sudo install -m 0644 "${zips[0]}" "dist/$installer"
+          unzip -tq "dist/$installer"
+          unzip -Z1 "dist/$installer" | grep -Fx 'META-INF/com/google/android/update-binary'
+          (cd dist && sha256sum "$installer" > "$installer.sha256")
+
+      - name: Show pmbootstrap log on failure
+        if: failure()
+        run: |
+          if [ -f "$PMB_WORK/log.txt" ]; then
+            sudo tail -n 150 "$PMB_WORK/log.txt"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cheip-sm-j530f-ds-recovery
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
