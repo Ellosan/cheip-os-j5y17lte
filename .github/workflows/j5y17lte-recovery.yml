@@ -70,6 +70,8 @@ jobs:
           fi
           # Keep this device build on Nura's package feeds.
           sed -i '/^grep -qxF "\$repo"/d' packaging/postmarketos-ui-cheip/postmarketos-ui-cheip.post-install
+          # pmbootstrap configures sccache as Cargo's wrapper in this chroot.
+          sed -i 's/^makedepends="/makedepends="sccache /' packaging/cheip-shell/APKBUILD
           sh scripts/pmaports-cheip.sh "$PMB_APORTS"
           test "$(pmbootstrap config ui)" = cheip
           pmbootstrap -y build --arch aarch64 cheip-shell postmarketos-ui-cheip
