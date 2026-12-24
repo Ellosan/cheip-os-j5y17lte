@@ -6,8 +6,16 @@ c=${1:-0}
 a() { amixer -q -c "$c" cset name="$1" "$2"; }
 a "Earpiece Playback Switch" on
 a "Headphone Playback Switch" on
-a "Master Playback Switch" on
-a "Master Playback Volume" 126,126
+a "DAC Playback Switch" on
+a "DAC Playback Volume" 126,126
+# with the loudspeaker in the card (step 11), sound goes there
+if amixer -q -c "$c" cget name="Speaker Switch" >/dev/null 2>&1; then
+	a "Speaker Switch" on
+	a "Earpiece Playback Switch" off
+fi
+# playing anything creates the "Master" volume of 60-j5-audio.conf
+aplay -q -D default -f S16_LE -r 48000 -c 2 -d 1 /dev/zero 2>/dev/null
+a "Master Playback Volume" 70%
 a "Main Mic Capture Switch" on
 a "Main Mic Boost" 2
 a "Main Mic Volume" 11

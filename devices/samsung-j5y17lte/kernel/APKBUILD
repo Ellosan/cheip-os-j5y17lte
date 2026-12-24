@@ -6,7 +6,7 @@
 maintainer="Ellosan <Ellosan@users.noreply.github.com>"
 pkgname=linux-postmarketos-exynos7870
 pkgver=7.3.8
-pkgrel=5
+pkgrel=6
 pkgdesc="Exynos 7870 Linux 7.3 for the Galaxy J5 2017 (Cheip OS)"
 arch="aarch64"
 _carch="arm64"
@@ -45,6 +45,7 @@ _dts="
 	exynos7870-j5y17lte-8-camera.dts
 	exynos7870-j5y17lte-9-nfc.dts
 	exynos7870-j5y17lte-10-sound.dts
+	exynos7870-j5y17lte-11-speaker.dts
 "
 
 # $_config is the tablet's: build.sh copies it here

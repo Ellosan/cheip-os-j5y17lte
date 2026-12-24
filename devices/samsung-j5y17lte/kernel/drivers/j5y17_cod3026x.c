@@ -6,6 +6,9 @@
  * Clocks as in Samsung's universal7870-cod3026.c, at 48 kHz: root clock 512
  * and bit clock 32 times the rate, with the SoC as the clock provider. The
  * structure follows gtaxl_rt5659.c, the Galaxy Tab A 10.1's card.
+ *
+ * The loudspeaker's amplifier (NXP TFA989x) listens on the codec's data line;
+ * Samsung's second I2S only records from it. Optional: "speaker-amp".
  */
 
 #include <linux/device.h>
@@ -30,6 +33,8 @@ static struct snd_soc_jack_pin j5_jack_pins[] = {
 	{ .pin = "Headphones", .mask = SND_JACK_HEADPHONE },
 	{ .pin = "Headset Mic", .mask = SND_JACK_MICROPHONE },
 	{ .pin = "Earpiece", .mask = SND_JACK_HEADPHONE, .invert = 1 },
+	/* last: left out without the amplifier */
+	{ .pin = "Speaker", .mask = SND_JACK_HEADPHONE, .invert = 1 },
 };
 
 static int j5_hw_params(struct snd_pcm_substream *substream,
@@ -70,14 +75,52 @@ static const struct snd_soc_ops j5_ops = {
 	.hw_params = j5_hw_params,
 };
 
+static const struct snd_kcontrol_new j5_speaker_controls[] = {
+	SOC_DAPM_PIN_SWITCH("Speaker"),
+};
+
+static const struct snd_soc_dapm_widget j5_speaker_widgets[] = {
+	SND_SOC_DAPM_SPK("Speaker", NULL),
+};
+
+static const struct snd_soc_dapm_route j5_speaker_routes[] = {
+	{ "Speaker", NULL, "OUT" },
+};
+
+static int j5_add_speaker(struct snd_soc_card *card)
+{
+	struct snd_soc_dapm_context *dapm = snd_soc_card_to_dapm(card);
+	int ret;
+
+	ret = snd_soc_dapm_new_controls(dapm, j5_speaker_widgets,
+					ARRAY_SIZE(j5_speaker_widgets));
+	if (ret)
+		return ret;
+
+	ret = snd_soc_dapm_add_routes(dapm, j5_speaker_routes,
+				      ARRAY_SIZE(j5_speaker_routes));
+	if (ret)
+		return ret;
+
+	return snd_soc_add_card_controls(card, j5_speaker_controls,
+					 ARRAY_SIZE(j5_speaker_controls));
+}
+
 static int j5_init(struct snd_soc_pcm_runtime *rtd)
 {
 	struct snd_soc_component *codec = snd_soc_rtd_to_codec(rtd, 1)->component;
+	bool speaker = rtd->dai_link->num_codecs > 2;
 	int ret;
+
+	if (speaker) {
+		ret = j5_add_speaker(rtd->card);
+		if (ret)
+			return ret;
+	}
 
 	ret = snd_soc_card_jack_new_pins(rtd->card, "Headphone Jack",
 					 SND_JACK_HEADSET, &j5_jack, j5_jack_pins,
-					 ARRAY_SIZE(j5_jack_pins));
+					 ARRAY_SIZE(j5_jack_pins) - !speaker);
 	if (ret)
 		return ret;
 
@@ -115,7 +158,8 @@ static const struct snd_soc_dapm_route j5_routes[] = {
 SND_SOC_DAILINK_DEFS(aif,
 	DAILINK_COMP_ARRAY(COMP_EMPTY()),
 	DAILINK_COMP_ARRAY(COMP_CODEC(NULL, "AP0"),
-			   COMP_CODEC(NULL, "cod3026x-aif")),
+			   COMP_CODEC(NULL, "cod3026x-aif"),
+			   COMP_CODEC(NULL, "tfa989x-hifi")),
 	DAILINK_COMP_ARRAY(COMP_EMPTY()));
 
 static struct snd_soc_dai_link j5_link = {
@@ -172,7 +216,7 @@ static struct device_node *j5_node(struct device *dev, const char *name)
 
 static int j5_probe(struct platform_device *pdev)
 {
-	struct device_node *cpu, *mixer, *codec;
+	struct device_node *cpu, *mixer, *codec, *amp = NULL;
 	struct device *dev = &pdev->dev;
 	struct platform_device *mixer_pdev;
 	struct i2c_client *codec_i2c;
@@ -188,6 +232,12 @@ static int j5_probe(struct platform_device *pdev)
 	codec = j5_node(dev, "audio-codec");
 	if (IS_ERR(codec))
 		return PTR_ERR(codec);
+
+	if (of_property_present(dev->of_node, "speaker-amp")) {
+		amp = j5_node(dev, "speaker-amp");
+		if (IS_ERR(amp))
+			return PTR_ERR(amp);
+	}
 
 	mixer_pdev = of_find_device_by_node(mixer);
 	if (!mixer_pdev)
@@ -219,6 +269,8 @@ static int j5_probe(struct platform_device *pdev)
 	j5_link.platforms->of_node = cpu;
 	j5_link.codecs[0].of_node = mixer;
 	j5_link.codecs[1].of_node = codec;
+	j5_link.codecs[2].of_node = amp;
+	j5_link.num_codecs = amp ? 3 : 2;
 	j5_card.dev = dev;
 
 	ret = devm_snd_soc_register_card(dev, &j5_card);

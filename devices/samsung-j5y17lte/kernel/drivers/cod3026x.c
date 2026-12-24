@@ -217,9 +217,9 @@ static const DECLARE_TLV_DB_SCALE(cod_pga_tlv, -1650, 150, 0);
 static const DECLARE_TLV_DB_SCALE(cod_ep_tlv, 0, 100, 0);
 
 static const struct snd_kcontrol_new cod3026x_controls[] = {
-	SOC_DOUBLE_R_TLV("Master Playback Volume", COD_DAC_L_VOL, COD_DAC_R_VOL,
+	SOC_DOUBLE_R_TLV("DAC Playback Volume", COD_DAC_L_VOL, COD_DAC_R_VOL,
 			 0, 0x96, 1, cod_dvol_tlv),
-	SOC_SINGLE("Master Playback Switch", COD_DAC1, 1, 1, 1),
+	SOC_SINGLE("DAC Playback Switch", COD_DAC1, 1, 1, 1),
 	SOC_SINGLE_TLV("Earpiece Playback Volume", COD_VOL_EP_SPK, 4, 12, 0,
 		       cod_ep_tlv),
 	SOC_SINGLE("Headphone Max Gain", COD_DNC2, 0, 24, 0),

@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J5 (2017) for Cheip OS. Step 11: the loudspeaker.
+ *
+ * NXP TFA989x on the codec's data line, controlled over I2C. Android drives it
+ * with NXP's library and a "Tfa9890" settings file; the model and the usual
+ * address 0x34 are to be confirmed in step 10. The driver reads the chip's
+ * revision first and leaves a different chip alone.
+ */
+
+#include "exynos7870-j5y17lte-10-sound.dts"
+
+&i2c3 {
+	speaker_amp: audio-codec@34 {
+		compatible = "nxp,tfa9890";
+		reg = <0x34>;
+		#sound-dai-cells = <0>;
+	};
+};
+
+/ {
+	sound {
+		speaker-amp = <&speaker_amp>;
+	};
+};

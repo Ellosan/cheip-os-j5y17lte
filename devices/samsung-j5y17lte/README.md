@@ -8,7 +8,7 @@ Samsung's published kernel source and the running stock system, not from tests.
 
 ## Test order
 
-The kernel is built once, with ten device trees. Each adds one part to the one
+The kernel is built once, with eleven device trees. Each adds one part to the one
 before, so a boot that fails points at one change:
 
 | Step | Boot image | Adds | Check |
@@ -22,7 +22,8 @@ before, so a boot that fails points at one change:
 | 7 | `7-charging` | charging with battery temperature control; the battery screen when charging while off | `grep . /sys/class/power_supply/s2mu005-charger/*` |
 | 8 | `8-camera` | rear camera (IMX258), focus, torch | `cam -l` |
 | 9 | `9-nfc` | NFC chip | `ls /sys/class/nfc` |
-| 10 | `10-sound` | earpiece, headphones, microphones | `speaker-test -c2 -t sine -l1`, `arecord -d 5 -f S16_LE -r 48000 -c 2 t.wav` |
+| 10 | `10-sound` | earpiece, headphones, microphones | `speaker-test -c2 -t sine -l1`, `arecord -d 5 -f S16_LE -r 48000 -c 2 t.wav`; `i2cdetect` on bus 13860000 shows the speaker's amplifier |
+| 11 | `11-speaker` | loudspeaker (NXP TFA989x), start at low volume | `speaker-test -c2 -t sine -l1` |
 
 1. Back up Boot, System, EFS and Data in TWRP, to the SD card or a PC.
 2. Install `j5-console-recovery.zip` from TWRP. It replaces the Android
@@ -59,8 +60,9 @@ only these, in a few minutes.
 
 - **CPU and GPU speed:** they stay at the bootloader's clocks. The tablet
   port's voltages belong to another chip.
-- **Loudspeaker:** on an amplifier that Samsung's kernel source does not name; an
-  Android program drives it over I2C (0x13860000). Step 10 turns that bus on.
+- **Loudspeaker protection:** NXP's program limits the speaker by its temperature and
+  travel. Without it the volume stops 6 dB below full scale. The amplifier's
+  exact model and address are not confirmed.
 - **Front camera:** no Linux driver for the S5K3M3.
 - **NFC in Cheip OS:** there is no NFC app; only command line tools use it.
   Whether this chip answers the kernel's S3FWRN5 driver is not known.

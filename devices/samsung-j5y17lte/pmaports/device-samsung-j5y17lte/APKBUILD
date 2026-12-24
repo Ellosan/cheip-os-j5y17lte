@@ -3,7 +3,7 @@
 maintainer="Ellosan <Ellosan@users.noreply.github.com>"
 pkgname=device-samsung-j5y17lte
 pkgdesc="Samsung Galaxy J5 (2017) (SM-J530F)"
-pkgver=6
+pkgver=7
 pkgrel=0
 url="https://github.com/Ellosan/cheip-os-j5y17lte"
 license="MIT"
