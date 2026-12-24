@@ -24,6 +24,25 @@ pmb() { pmbootstrap -y "$@"; }
 # need <what> <command>: a check that says what is missing
 need() { what="$1"; shift; "$@" || { echo "check failed: $what" >&2; exit 1; }; }
 
+# freedesktop.org now sends bzip2 under the .tar.gz name. Put the gzip file the
+# package expects in pmbootstrap's download cache; its checksum still decides.
+fetch_libcamera() {
+	version="$(sed -n 's/^_pkgver=//p' "$PMB_APORTS/device/testing/libcamera/APKBUILD")"
+	file="libcamera-v$version.tar.gz"
+	tmp="$(mktemp -d)"
+	curl -fsSL --retry 3 -o "$tmp/download" \
+		"https://gitlab.freedesktop.org/camera/libcamera/-/archive/v$version/$file"
+	if bzip2 -t "$tmp/download" 2>/dev/null; then
+		bzip2 -dc "$tmp/download" | gzip -n -6 > "$tmp/$file"
+	else
+		mv "$tmp/download" "$tmp/$file"
+	fi
+	(cd "$tmp" && grep "  $file\$" "$PMB_APORTS/device/testing/libcamera/APKBUILD" | sha512sum -c -)
+	sudo mkdir -p "$PMB_WORK/cache_distfiles"
+	sudo install -m 0644 "$tmp/$file" "$PMB_WORK/cache_distfiles/$file"
+	rm -r "$tmp"
+}
+
 build_kernel() {
 	rm -rf "$PMB_APORTS"/device/*/linux-postmarketos-exynos7870 "$PMB_APORTS"/device/*/device-$DEVICE
 	k="$PMB_APORTS/device/testing/linux-postmarketos-exynos7870"
@@ -34,8 +53,9 @@ build_kernel() {
 	# libcamera with the Exynos 7870 receiver: the tablet's, over pmaports' own
 	rm -rf "$PMB_APORTS"/temp/libcamera "$PMB_APORTS"/device/testing/libcamera
 	cp -r "$REPO_ROOT/devices/samsung-gtaxllte/pmaports/libcamera" "$PMB_APORTS/device/testing/"
-	pmb build --arch aarch64 linux-postmarketos-exynos7870
+	fetch_libcamera
 	pmb build --arch aarch64 libcamera
+	pmb build --arch aarch64 linux-postmarketos-exynos7870
 	pmb build --arch aarch64 device-$DEVICE
 }
 
