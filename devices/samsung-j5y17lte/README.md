@@ -8,7 +8,7 @@ Samsung's published kernel source and the running stock system, not from tests.
 
 ## Test order
 
-The kernel is built once, with five device trees. Each adds one part to the one
+The kernel is built once, with nine device trees. Each adds one part to the one
 before, so a boot that fails points at one change:
 
 | Step | Boot image | Adds | Check |
@@ -18,6 +18,10 @@ before, so a boot that fails points at one change:
 | 3 | `3-battery` | battery level (S2MU005 fuel gauge) | `cat /sys/class/power_supply/*/capacity` |
 | 4 | `4-bluetooth` | Bluetooth (BCM4345C0) | `bluetoothctl show` |
 | 5 | `5-sensors` | accelerometer, gyroscope, compass | `cat /sys/bus/iio/devices/*/name` |
+| 6 | `6-display` | the panel's own driver: brightness, screen off | `echo 50 > /sys/class/backlight/*/brightness` |
+| 7 | `7-charging` | charging with battery temperature control; the battery screen when charging while off | `grep . /sys/class/power_supply/s2mu005-charger/*` |
+| 8 | `8-camera` | rear camera (IMX258), focus, torch | `cam -l` |
+| 9 | `9-nfc` | NFC chip | `ls /sys/class/nfc` |
 
 1. Back up Boot, System, EFS and Data in TWRP, to the SD card or a PC.
 2. Install `j5-console-recovery.zip` from TWRP. It replaces the Android
@@ -30,6 +34,17 @@ The password in these images (`147147`) is public: change it with `passwd`.
 After a crash, TWRP or the next boot may have the kernel's last messages in
 `/sys/fs/pstore`.
 
+## This port's own drivers
+
+In `kernel/drivers/`, written from Samsung's published source; the kernel
+changes they need are the `000*.patch` files. `j5y17lte-drivers.yml` compiles
+only these, in a few minutes.
+
+- **Screen:** the S6E8AA5X01 panel with this phone's start sequence.
+- **Charging:** the stock current and voltage limits. It reads the battery's
+  thermistor and stops outside the safe range, or when it cannot read it. Watch
+  the first charge: battery not hot, `status` and `temp` plausible.
+
 ## What was wrong before
 
 - **Touch:** the kernel's J5 device tree had the touchscreen on the I2C
@@ -40,15 +55,13 @@ After a crash, TWRP or the next boot may have the kernel's last messages in
 
 ## Not done
 
-- **Charging control:** the S2MU005 charger driver sets no current or voltage
-  limit and does not watch the battery's temperature. Left out until it does.
-- **Brightness and screen off:** the screen is the bootloader's framebuffer. The
-  S6E8AA5X01 panel needs this phone's own start sequence in a driver.
 - **CPU and GPU speed:** they stay at the bootloader's clocks. The tablet
   port's voltages belong to another chip.
 - **Sound:** no Linux driver for the COD3026X codec.
-- **Cameras:** the rear IMX258 has a driver, not connected; the front S5K3M3 none.
-- **NFC, touch keys, light, proximity and grip sensors:** not described.
+- **Front camera:** no Linux driver for the S5K3M3.
+- **NFC in Cheip OS:** there is no NFC app; only command line tools use it.
+  Whether this chip answers the kernel's S3FWRN5 driver is not known.
+- **Touch keys, light, proximity and grip sensors:** not described.
 - **Calls, SMS, mobile data:** no Linux driver for the Shannon SS315 modem.
 - **Bluetooth firmware:** `BCM4345C0.hcd` is not redistributable. It is copied
   from the phone's own backup to `/lib/firmware/brcm/`.

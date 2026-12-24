@@ -32,5 +32,5 @@ deviceinfo_flash_offset_second="0x00f00000"
 deviceinfo_flash_offset_tags="0x00000100"
 deviceinfo_flash_heimdall_partition_kernel="BOOT"
 
-# Kernel related: the first of the five steps (build.sh makes a boot image of each)
+# Kernel related: the first of the steps (build.sh makes a boot image of each)
 deviceinfo_dtb="exynos/exynos7870-j5y17lte-1-boot"
