@@ -53,7 +53,12 @@ build_kernel() {
 	# libcamera with the Exynos 7870 receiver: the tablet's, over pmaports' own
 	rm -rf "$PMB_APORTS"/temp/libcamera "$PMB_APORTS"/device/testing/libcamera
 	cp -r "$REPO_ROOT/devices/samsung-gtaxllte/pmaports/libcamera" "$PMB_APORTS/device/testing/"
+	# the NFC program, which this Alpine release does not have
+	rm -rf "$PMB_APORTS"/*/neard "$PMB_APORTS"/device/testing/neard
+	cp -r "$DEVICE_DIR/pmaports/neard" "$PMB_APORTS/device/testing/"
 	fetch_libcamera
+	# the quick ones first: the kernel takes half an hour
+	pmb build --arch aarch64 neard
 	pmb build --arch aarch64 libcamera
 	pmb build --arch aarch64 linux-postmarketos-exynos7870
 	pmb build --arch aarch64 device-$DEVICE
