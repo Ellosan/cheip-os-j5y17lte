@@ -1,0 +1,74 @@
+Subject: [PATCH] arm64: dts: exynos: describe the Galaxy J5 Bluetooth UART
+
+The stock J530FXXS9CUE5 Bluetooth library opens ttySAC0. The running
+stock system maps that name to UART 0x13810000, which is serial1 in the
+Exynos 7870 mainline device tree. Use the power and wake lines shared by
+the stock J5 EUR OPEN revisions.
+
+The stock firmware identifies a BCM4345C0 controller. Use the existing
+Broadcom UART binding also used for that controller on other boards.
+Keep the first probe at 115200 baud. This patch supplies no firmware or
+Bluetooth address.
+
+diff --git a/arch/arm64/boot/dts/exynos/exynos7870-j5y17lte.dts b/arch/arm64/boot/dts/exynos/exynos7870-j5y17lte.dts
+--- a/arch/arm64/boot/dts/exynos/exynos7870-j5y17lte.dts
++++ b/arch/arm64/boot/dts/exynos/exynos7870-j5y17lte.dts
+@@ -458,6 +458,22 @@
+ };
+ 
+ &pinctrl_alive {
++	bt_device_wake: bt-device-wake-pins {
++		samsung,pins = "gpa1-2";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
++		samsung,pin-con-pdn = <EXYNOS_PIN_PDN_PREV>;
++		samsung,pin-pud-pdn = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++	};
++
++	bt_host_wake: bt-host-wake-pins {
++		samsung,pins = "gpa1-6";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
++		samsung,pin-con-pdn = <EXYNOS_PIN_PDN_INPUT>;
++		samsung,pin-pud-pdn = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++	};
++
+ 	accel_irq: accel-irq-pins {
+ 		samsung,pins = "gpa2-3";
+ 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+@@ -528,6 +544,14 @@
+ };
+ 
+ &pinctrl_top {
++	bt_enable: bt-enable-pins {
++		samsung,pins = "gpd4-0";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
++		samsung,pin-con-pdn = <EXYNOS_PIN_PDN_PREV>;
++		samsung,pin-pud-pdn = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++	};
++
+ 	wlan_enable: wlan-enable-pins {
+ 		samsung,pins = "gpd3-6";
+ 		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+@@ -539,6 +563,20 @@
+ 	};
+ };
+ 
++&serial1 {
++	status = "okay";
++
++	bluetooth {
++		compatible = "brcm,bcm43438-bt";
++		pinctrl-0 = <&bt_device_wake &bt_host_wake &bt_enable>;
++		pinctrl-names = "default";
++		device-wakeup-gpios = <&gpa1 2 GPIO_ACTIVE_HIGH>;
++		host-wakeup-gpios = <&gpa1 6 GPIO_ACTIVE_HIGH>;
++		shutdown-gpios = <&gpd4 0 GPIO_ACTIVE_HIGH>;
++		max-speed = <115200>;
++	};
++};
++
+ &serial2 {
+ 	status = "okay";
+ };
