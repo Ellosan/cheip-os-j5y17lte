@@ -42,6 +42,7 @@ fetch_libcamera() {
 }
 
 build_kernel() {
+	need "a version in RELEASE" grep -qE '^[0-9]+(\.[0-9]+)+$' "$REPO_ROOT/RELEASE"
 	rm -rf "$PMB_APORTS"/device/*/linux-postmarketos-exynos7870 "$PMB_APORTS"/device/*/device-$DEVICE
 	k="$PMB_APORTS/device/testing/linux-postmarketos-exynos7870"
 	mkdir -p "$k"
@@ -68,6 +69,7 @@ build_image() {
 	# only the packages stay: nothing of an earlier image ends up in this one
 	pmb zap
 	if [ "$UI" = cheip ]; then
+		need "a version in RELEASE" grep -qE '^[0-9]+(\.[0-9]+)+$' "$REPO_ROOT/RELEASE"
 		sh "$REPO_ROOT/scripts/pmaports-cheip.sh" "$PMB_APORTS"
 		pmb build --arch aarch64 cheip-shell
 	else
