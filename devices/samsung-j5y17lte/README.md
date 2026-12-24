@@ -8,7 +8,7 @@ Samsung's published kernel source and the running stock system, not from tests.
 
 ## Test order
 
-The kernel is built once, with nine device trees. Each adds one part to the one
+The kernel is built once, with ten device trees. Each adds one part to the one
 before, so a boot that fails points at one change:
 
 | Step | Boot image | Adds | Check |
@@ -22,6 +22,7 @@ before, so a boot that fails points at one change:
 | 7 | `7-charging` | charging with battery temperature control; the battery screen when charging while off | `grep . /sys/class/power_supply/s2mu005-charger/*` |
 | 8 | `8-camera` | rear camera (IMX258), focus, torch | `cam -l` |
 | 9 | `9-nfc` | NFC chip | `ls /sys/class/nfc` |
+| 10 | `10-sound` | earpiece, headphones, microphones | `speaker-test -c2 -t sine -l1`, `arecord -d 5 -f S16_LE -r 48000 -c 2 t.wav` |
 
 1. Back up Boot, System, EFS and Data in TWRP, to the SD card or a PC.
 2. Install `j5-console-recovery.zip` from TWRP. It replaces the Android
@@ -41,6 +42,7 @@ changes they need are the `000*.patch` files. `j5y17lte-drivers.yml` compiles
 only these, in a few minutes.
 
 - **Screen:** the S6E8AA5X01 panel with this phone's start sequence.
+- **Sound:** the COD3026X codec and the phone's sound card.
 - **Charging:** the stock current and voltage limits. It reads the battery's
   thermistor and stops outside the safe range, or when it cannot read it. Watch
   the first charge: battery not hot, `status` and `temp` plausible.
@@ -57,7 +59,8 @@ only these, in a few minutes.
 
 - **CPU and GPU speed:** they stay at the bootloader's clocks. The tablet
   port's voltages belong to another chip.
-- **Sound:** no Linux driver for the COD3026X codec.
+- **Loudspeaker:** on an amplifier that Samsung's kernel source does not name; an
+  Android program drives it over I2C (0x13860000). Step 10 turns that bus on.
 - **Front camera:** no Linux driver for the S5K3M3.
 - **NFC in Cheip OS:** there is no NFC app; only command line tools use it.
   Whether this chip answers the kernel's S3FWRN5 driver is not known.

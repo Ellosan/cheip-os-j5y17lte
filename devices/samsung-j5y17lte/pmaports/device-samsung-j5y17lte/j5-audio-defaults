@@ -1,0 +1,16 @@
+#!/bin/sh
+# Galaxy J5 (2017): earpiece and headphones ready (the kernel mutes the one not
+# in use when a plug goes in), main microphone on. Gains from Samsung's
+# mixer_paths.xml. Run by udev (90-j5-audio.rules).
+c=${1:-0}
+a() { amixer -q -c "$c" cset name="$1" "$2"; }
+a "Earpiece Playback Switch" on
+a "Headphone Playback Switch" on
+a "Master Playback Switch" on
+a "Master Playback Volume" 126,126
+a "Main Mic Capture Switch" on
+a "Main Mic Boost" 2
+a "Main Mic Volume" 11
+a "Headset Mic Boost" 2
+a "Headset Mic Volume" 11
+exit 0

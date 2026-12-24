@@ -1,0 +1,2 @@
+# Galaxy J5 (2017): volumes and outputs when the sound card appears
+ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC*", ATTR{../id}=="j5y17lte", RUN+="/usr/libexec/j5-audio-defaults %n"

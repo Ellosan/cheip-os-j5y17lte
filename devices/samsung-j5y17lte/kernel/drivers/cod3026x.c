@@ -276,13 +276,18 @@ static void cod_update_offsets(struct cod3026x *cod, unsigned int outputs)
 	usleep_range(100, 200);
 }
 
+/*
+ * The outputs that are on. Samsung takes the switches, of which only one is
+ * ever set; here both may be, and the plug decides.
+ */
 static unsigned int cod_outputs(struct cod3026x *cod)
 {
-	unsigned int chop = 0;
+	unsigned int power = 0;
 
-	regmap_read(cod->regmap, COD_CHOP_DA, &chop);
+	regmap_read(cod->regmap, COD_PWAUTO_DA, &power);
 
-	return chop & (EN_HP_CHOP | EN_EP_CHOP | EN_SPK_PGA_CHOP);
+	return (power & APW_HP ? EN_HP_CHOP : 0) |
+	       (power & APW_EP ? EN_EP_CHOP : 0);
 }
 
 static int cod_hp_ev(struct snd_soc_dapm_widget *w, struct snd_kcontrol *k,

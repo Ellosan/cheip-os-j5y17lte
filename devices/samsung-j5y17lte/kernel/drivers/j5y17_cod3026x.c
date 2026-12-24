@@ -29,6 +29,7 @@ static struct snd_soc_jack j5_jack;
 static struct snd_soc_jack_pin j5_jack_pins[] = {
 	{ .pin = "Headphones", .mask = SND_JACK_HEADPHONE },
 	{ .pin = "Headset Mic", .mask = SND_JACK_MICROPHONE },
+	{ .pin = "Earpiece", .mask = SND_JACK_HEADPHONE, .invert = 1 },
 };
 
 static int j5_hw_params(struct snd_pcm_substream *substream,
