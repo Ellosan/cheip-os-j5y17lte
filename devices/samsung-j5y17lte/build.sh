@@ -48,9 +48,9 @@ build_kernel() {
 	cp "$DEVICE_DIR"/kernel/{APKBUILD,config-j5y17lte.fragment,add-drivers.sh,000[2-9]-*.patch,drivers/*.c,exynos7870-j5y17lte-*.dts} "$k/"
 	cp "$REPO_ROOT/devices/samsung-gtaxllte/kernel/config-postmarketos-exynos7870.aarch64" "$k/"
 	cp -r "$DEVICE_DIR/pmaports/device-$DEVICE" "$PMB_APORTS/device/testing/"
-	# libcamera with the Exynos 7870 receiver: the tablet's, over pmaports' own
+	# libcamera with the Exynos 7870 receiver, over pmaports' own
 	rm -rf "$PMB_APORTS"/temp/libcamera "$PMB_APORTS"/device/testing/libcamera
-	cp -r "$REPO_ROOT/devices/samsung-gtaxllte/pmaports/libcamera" "$PMB_APORTS/device/testing/"
+	cp -r "$DEVICE_DIR/pmaports/libcamera" "$PMB_APORTS/device/testing/"
 	# the NFC program, which this Alpine release does not have
 	rm -rf "$PMB_APORTS"/*/neard "$PMB_APORTS"/device/testing/neard
 	cp -r "$DEVICE_DIR/pmaports/neard" "$PMB_APORTS/device/testing/"

@@ -1,0 +1,111 @@
+# The Galaxy Tab A 10.1's libcamera (../../../samsung-gtaxllte/pmaports), for the
+# version of this pmaports release: PipeWire here is linked to libcamera 0.7, so
+# 0.8 cannot be installed beside it. pkgrel starts at 100 so it wins over the
+# binary package.
+pkgname=libcamera
+_pkgver=0.7.1
+pkgver=9999$_pkgver
+pkgrel=100
+pkgdesc="Linux camera framework (Exynos7870 support)"
+url="https://libcamera.org/"
+arch="aarch64"
+license="LGPL-2.1-or-later AND GPL-2.0-or-later"
+# upstream calls 'date' with a non-POSIX option so we pull in coreutils
+makedepends="
+	coreutils
+	eudev-dev
+	glib-dev
+	gst-plugins-base-dev
+	gnutls-dev
+	libevent-dev
+	libunwind-dev
+	libyuv-dev
+	linux-headers
+	meson
+	py3-jinja2
+	py3-ply
+	py3-yaml
+	yaml-dev
+	"
+subpackages="
+	$pkgname-dev
+	$pkgname-gstreamer
+	$pkgname-ipa
+	$pkgname-tools
+	$pkgname-v4l2
+	"
+source="https://gitlab.freedesktop.org/camera/libcamera/-/archive/v$_pkgver/libcamera-v$_pkgver.tar.gz
+	0001-support-the-Exynos7870-CSIS-and-S5K4H5YC.patch
+	"
+builddir="$srcdir/$pkgname-v$_pkgver"
+# manual strip because ipa .sign files depend on the file contents
+options="!strip !check"
+
+build() {
+	abuild-meson \
+		-Dpipelines=simple \
+		-Dipas=simple \
+		-Dcam=enabled \
+		-Dv4l2=enabled \
+		-Dgstreamer=enabled \
+		-Dqcam=disabled \
+		-Dpycamera=disabled \
+		-Dlc-compliance=disabled \
+		-Dtracing=disabled \
+		-Ddocumentation=disabled \
+		-Dtest=false \
+		-Dwerror=false \
+		. output
+	meson compile -C output
+}
+
+package() {
+	DESTDIR="$pkgdir" meson install --no-rebuild -C output
+
+	scanelf --recursive \
+		--nobanner \
+		--etype "ET_DYN,ET_EXEC" \
+		--format "%F" \
+		"$pkgdir" \
+		| while read -r file; do
+			strip "$file"
+	done
+}
+
+ipa() {
+	depends="$pkgname=$pkgver-r$pkgrel"
+	install_if="$pkgname=$pkgver-r$pkgrel"
+
+	amove usr/lib/libcamera/ipa
+	amove usr/share/libcamera/ipa
+
+	# sign the stripped ipa modules
+	local ipa
+	for ipa in "$subpkgdir"/usr/lib/libcamera/ipa/ipa*.so; do
+		msg "signing $ipa"
+		"$builddir"/src/ipa/ipa-sign.sh \
+			"$(find "$builddir"/output -type f -iname "*ipa-priv-key.pem")" \
+			"$ipa" \
+			"$ipa".sign
+	done
+}
+
+gstreamer() {
+	depends=""
+	amove usr/lib/gstreamer-1.0
+}
+
+v4l2() {
+	depends=""
+	amove usr/libexec/libcamera/v4l2-compat.so
+}
+
+tools() {
+	depends=""
+	amove usr/bin/cam
+}
+
+sha512sums="
+0e886021a3bbd668184b581248b9d89a8e909360a7f138237a2c03b41b477cb255bd6daf4932fdebf86c3410b4deccc4c5db93264ed0c6c9969076cdbae8a77b  libcamera-v0.7.1.tar.gz
+e467e4b2672add50ad33e46a0980cec457680a89bbaeb6ae8045cb76b7abad262d70933eaa21aa15990b21ffc84802feb31a748db0d7d5fa93af3f64ef4a8355  0001-support-the-Exynos7870-CSIS-and-S5K4H5YC.patch
+"
