@@ -1,0 +1,108 @@
+name: Galaxy J5 2017 plain Nura baseline
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/j5y17lte-nura-baseline.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: j5y17lte-nura-baseline
+  cancel-in-progress: true
+
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      DEVICE: samsung-j5y17lte
+      PMAPORTS_BRANCH: v26.06
+    steps:
+      - name: Set up pmbootstrap and the J5 device port
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends kpartx openssl unzip
+          pmb="$RUNNER_TEMP/pmbootstrap"
+          work="$RUNNER_TEMP/pmbootstrap-work"
+          aports="$work/cache_git/pmaports"
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git "$pmb"
+          mkdir -p "$RUNNER_TEMP/bin" "$work/cache_git" "$HOME/.config"
+          PYTHONPATH="$pmb" python3 -c 'from pmb.config import work_version; print(work_version)' > "$work/version"
+          ln -s "$pmb/pmbootstrap.py" "$RUNNER_TEMP/bin/pmbootstrap"
+          git clone --depth 1 --branch "$PMAPORTS_BRANCH" \
+            https://gitlab.nura.eco/nura/pmaports.git "$aports"
+          git -C "$aports" fetch --depth 1 origin main:refs/remotes/origin/main
+          deviceinfo="$(find "$aports/device" -path "*/device-$DEVICE/deviceinfo" -print -quit)"
+          test -f "$deviceinfo"
+          grep -Fx 'deviceinfo_arch="aarch64"' "$deviceinfo"
+          git -C "$pmb" rev-parse HEAD
+          git -C "$aports" rev-parse HEAD
+          cat > "$HOME/.config/pmbootstrap_v3.cfg" <<EOF
+          [pmbootstrap]
+          aports = $aports
+          work = $work
+          is_default_channel = False
+          device = $DEVICE
+          service_manager = openrc
+          ui = console
+          user = nura
+          hostname = nura-j5
+          EOF
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "PMB_WORK=$work" >> "$GITHUB_ENV"
+
+      - name: Build and verify the plain Nura recovery ZIP
+        shell: bash
+        run: |
+          test "$(pmbootstrap config device)" = "$DEVICE"
+          test "$(pmbootstrap config ui)" = console
+
+          # The published image uses a disposable local console password.
+          pmbootstrap -y install --android-recovery-zip \
+            --recovery-install-partition system --no-sshd --password 147147
+
+          rootfs="$PMB_WORK/chroot_rootfs_$DEVICE"
+          installed="$rootfs/lib/apk/db/installed"
+          sudo grep -qx "P:device-$DEVICE" "$installed"
+          sudo grep -qx 'P:linux-postmarketos-exynos7870' "$installed"
+          if sudo grep -Eq '^P:(cheip-|postmarketos-ui-cheip)' "$installed"; then
+            echo 'Unexpected Cheip package in the plain Nura baseline.'
+            exit 1
+          fi
+          test "$(sudo head -c 8 "$rootfs/boot/boot.img")" = 'ANDROID!'
+          sudo grep -aFq 'samsung,j5y17lte' "$rootfs/boot/boot.img"
+          test "$(sudo stat -c %s "$rootfs/boot/boot.img")" -le $((32 * 1024 * 1024))
+
+          installer_dir="$PMB_WORK/chroot_native/var/lib/postmarketos-android-recovery-installer"
+          mapfile -t zips < <(sudo find "$installer_dir" -maxdepth 2 -type f -name '*.zip')
+          test "${#zips[@]}" -eq 1
+          mkdir -p dist
+          installer=nura-v26.06-sm-j530f-ds-baseline-recovery.zip
+          sudo install -m 0644 "${zips[0]}" "dist/$installer"
+          unzip -tq "dist/$installer"
+          unzip -Z1 "dist/$installer" | grep -Fx 'META-INF/com/google/android/update-binary'
+          unzip -Z1 "dist/$installer" | grep -Fx 'rootfs.tar.gz'
+          options="$(unzip -p "dist/$installer" chroot/install_options)"
+          grep -Fx "DEVICE='$DEVICE'" <<< "$options"
+          grep -Fx "INSTALL_PARTITION='system'" <<< "$options"
+          grep -Fx "FLASH_KERNEL='true'" <<< "$options"
+          (cd dist && sha256sum "$installer" | tee "$installer.sha256")
+
+      - name: Show pmbootstrap log on failure
+        if: failure()
+        run: |
+          if [ -f "$PMB_WORK/log.txt" ]; then
+            sudo tail -n 150 "$PMB_WORK/log.txt"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nura-v26.06-sm-j530f-ds-baseline-recovery
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
