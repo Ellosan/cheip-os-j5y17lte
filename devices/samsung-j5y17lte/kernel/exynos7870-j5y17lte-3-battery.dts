@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J5 (2017) for Cheip OS. Step 3: the battery level.
+ *
+ * Only the fuel gauge, which measures. The charger half of the S2MU005 (0x3d
+ * on i2c4) stays out: its driver switches charging on without watching the
+ * battery's temperature, which the stock system does.
+ */
+
+#include "exynos7870-j5y17lte-2-sdcard.dts"
+
+/ {
+	battery: battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion";
+		charge-full-design-microamp-hours = <3000000>;
+		voltage-max-design-microvolt = <4350000>;
+	};
+};
+
+&i2c0 {
+	samsung,i2c-sda-delay = <100>;
+	samsung,i2c-max-bus-freq = <400000>;
+
+	status = "okay";
+
+	fuel-gauge@3b {
+		compatible = "samsung,s2mu005-fuel-gauge";
+		reg = <0x3b>;
+
+		interrupt-parent = <&gpa0>;
+		interrupts = <3 IRQ_TYPE_EDGE_BOTH>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&fuel_irq>;
+
+		monitored-battery = <&battery>;
+	};
+};

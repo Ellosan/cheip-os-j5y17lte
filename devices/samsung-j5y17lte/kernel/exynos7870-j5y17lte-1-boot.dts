@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Samsung Galaxy J5 (2017), SM-J530F, for Cheip OS. Step 1: first boot.
+ *
+ * The J5 device tree of the Linux 7.3 Exynos 7870 tree, with what this phone
+ * needs to start from S-Boot and be reached over USB. Facts come from
+ * Samsung's GPL device tree (exynos7870-j5y17lte_common.dtsi and
+ * _eur_open_07.dts) and from the running stock system.
+ *
+ * Every later step includes the one before it and adds one part, so that a
+ * boot that fails points at one change.
+ */
+
+#include "exynos7870-j5y17lte.dts"
+
+/ {
+	/*
+	 * dtbTool-exynos puts these in the DT image header, where S-Boot looks
+	 * for its board: 0..255 matches every revision.
+	 */
+	model_info-chip = <7870>;
+	model_info-platform = "android";
+	model_info-subtype = "samsung";
+	model_info-hw_rev = <0>;
+	model_info-hw_rev_end = <255>;
+
+	reserved-memory {
+		/* Secure world log and the bootloader's DVFS tables. */
+		tima-log@52a00000 {
+			reg = <0x0 0x52a00000 0x200000>;
+			no-map;
+		};
+
+		ect@90000000 {
+			reg = <0x0 0x90000000 0x14000>;
+			no-map;
+		};
+	};
+};
+
+/*
+ * The touchscreen is on the controller at 0x13890000 (pins gpc2-0 and
+ * gpc2-1), which Samsung calls i2c_2 and Linux calls i2c6. The included file
+ * has it on Linux's i2c2, whose pins go to the touch keys on this phone.
+ */
+&i2c2 {
+	status = "disabled";
+
+	/delete-node/ touchscreen@50;
+};
+
+&i2c6 {
+	samsung,i2c-sda-delay = <100>;
+	samsung,i2c-max-bus-freq = <400000>;
+
+	status = "okay";
+
+	touchscreen@50 {
+		compatible = "imagis,ist3038h";
+		reg = <0x50>;
+
+		interrupt-parent = <&gpa0>;
+		interrupts = <6 IRQ_TYPE_EDGE_FALLING>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_irq>;
+
+		touchscreen-size-x = <720>;
+		touchscreen-size-y = <1280>;
+
+		vdd-supply = <&vdd_ldo34>;
+	};
+};
+
+/*
+ * Nothing reports a USB role yet, and without one the dwc3 registers no
+ * device controller: no USB network, no ssh.
+ */
+&usbdrd {
+	usb@0 {
+		dr_mode = "peripheral";
+	};
+};

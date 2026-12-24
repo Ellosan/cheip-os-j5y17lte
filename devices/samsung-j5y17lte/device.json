@@ -1,0 +1,21 @@
+{
+  "name": "Samsung Galaxy J5 (2017) (SM-J530F)",
+  "codename": "samsung-j5y17lte",
+  "arch": "aarch64",
+  "pmos_device": "samsung-j5y17lte",
+  "status": "port",
+  "maintainer": "Ellosan",
+  "works": [],
+  "missing": [
+    "modem",
+    "calls",
+    "sms",
+    "audio",
+    "charging",
+    "camera-rear",
+    "camera-front",
+    "suspend"
+  ],
+  "install": "emmc",
+  "notes": "Exynos 7870, 2 GB RAM, 720x1280. Linux 7.3 (the Galaxy Tab A 10.1 port's source) with this phone's device trees. Nothing has been started on a phone yet: 'works' stays empty until it has. See README.md for the test steps."
+}

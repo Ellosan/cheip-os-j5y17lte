@@ -1,0 +1,88 @@
+#!/bin/bash
+# Build the Galaxy J5 (2017) test images with this folder's kernel and device
+# packages. Runs in GitHub Actions (.github/workflows/j5y17lte-linux-7.3.yml),
+# which sets pmbootstrap up with a pmaports checkout first. Never touches a phone.
+#
+# Usage: build.sh kernel | console | cheip
+#   kernel    the kernel and device packages
+#   console   plain Nura/postmarketOS with a text console
+#   cheip     Cheip OS from this checkout (commit your changes first)
+#
+# Inputs: PMB_WORK, PMB_APORTS, PMOS_PASSWORD, OUT (default: <repo>/dist)
+# Output in $OUT/<console|cheip>:
+#   j5-<ui>-recovery.zip       TWRP installer: system partition and BOOT (step 1)
+#   j5-<ui>-<step>-boot.img    a BOOT image for each hardware step
+set -euo pipefail
+
+DEVICE=samsung-j5y17lte
+DEVICE_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$DEVICE_DIR/../.." && pwd)"
+: "${PMB_WORK:?}" "${PMB_APORTS:?}" "${PMOS_PASSWORD:?}"
+OUT="${OUT:-$REPO_ROOT/dist}"
+UI="${1:?kernel, console or cheip}"
+pmb() { pmbootstrap -y "$@"; }
+
+build_kernel() {
+	rm -rf "$PMB_APORTS"/device/*/linux-postmarketos-exynos7870 "$PMB_APORTS"/device/*/device-$DEVICE
+	k="$PMB_APORTS/device/testing/linux-postmarketos-exynos7870"
+	mkdir -p "$k"
+	cp "$DEVICE_DIR"/kernel/{APKBUILD,config-j5y17lte.fragment,exynos7870-j5y17lte-*.dts} "$k/"
+	cp "$REPO_ROOT/devices/samsung-gtaxllte/kernel/config-postmarketos-exynos7870.aarch64" "$k/"
+	cp -r "$DEVICE_DIR/pmaports/device-$DEVICE" "$PMB_APORTS/device/testing/"
+	pmb build --arch aarch64 linux-postmarketos-exynos7870
+	pmb build --arch aarch64 device-$DEVICE
+}
+
+build_image() {
+	out="$OUT/$UI"
+	rm -rf "$out"; mkdir -p "$out"
+	# only the packages stay: nothing of an earlier image ends up in this one
+	pmb zap
+	if [ "$UI" = cheip ]; then
+		sh "$REPO_ROOT/scripts/pmaports-cheip.sh" "$PMB_APORTS"
+		pmb build --arch aarch64 cheip-shell
+	else
+		pmbootstrap config ui console
+	fi
+	pmb install --android-recovery-zip --recovery-install-partition system \
+		--password "$PMOS_PASSWORD" --add bluez,bluez-openrc,evtest
+
+	root="$PMB_WORK/chroot_rootfs_$DEVICE"
+	sudo awk -v RS='' '/P:linux-postmarketos-exynos7870\n/ && /V:7\.3\.8-r/ {f=1} END {exit !f}' \
+		"$root/lib/apk/db/installed"
+	sudo test -e "$root/usr/sbin/sshd"
+	[ "$UI" != cheip ] || sudo test -x "$root/usr/bin/cheip-shell"
+
+	mapfile -t zips < <(sudo find "$PMB_WORK/chroot_native/var/lib/postmarketos-android-recovery-installer" \
+		-maxdepth 2 -name '*.zip')
+	test "${#zips[@]}" -eq 1
+	zip="$out/j5-$UI-recovery.zip"
+	sudo install -m 0644 "${zips[0]}" "$zip"
+	unzip -tq "$zip"
+	options="$(unzip -p "$zip" chroot/install_options)"
+	grep -Fx "DEVICE='$DEVICE'" <<< "$options"
+	grep -Fx "INSTALL_PARTITION='system'" <<< "$options"
+	grep -Fx "FLASH_KERNEL='true'" <<< "$options"
+
+	# The same kernel and initramfs with each step's device tree
+	for dts in "$DEVICE_DIR"/kernel/exynos7870-j5y17lte-[0-9]-*.dts; do
+		name="$(basename "$dts" .dts)"
+		step="${name#exynos7870-j5y17lte-}"
+		echo "deviceinfo_dtb=\"exynos/$name\"" | sudo tee "$root/etc/deviceinfo" >/dev/null
+		sudo rm -f "$root/boot/boot.img"
+		pmb chroot -r -- mkinitfs
+		image="$out/j5-$UI-$step-boot.img"
+		sudo install -m 0644 "$root/boot/boot.img" "$image"
+		dtb="$(sudo find "$root/boot" -name "$name.dtb" | head -n 1)"
+		sudo install -m 0644 "$dtb" "${RUNNER_TEMP:-/tmp}/$name.dtb"
+		python3 "$DEVICE_DIR/check-boot.py" "$image" "${RUNNER_TEMP:-/tmp}/$name.dtb"
+	done
+	sudo rm "$root/etc/deviceinfo"
+	(cd "$out" && sha256sum -- * > SHA256SUMS && ls -l && cat SHA256SUMS)
+}
+
+case "$UI" in
+kernel) build_kernel ;;
+console | cheip) build_image ;;
+*) echo "unknown: $UI" >&2; exit 1 ;;
+esac

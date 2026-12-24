@@ -1,0 +1,40 @@
+# Reference: <https://postmarketos.org/devicepkg>
+# Cheip OS port: devices/samsung-j5y17lte
+maintainer="Ellosan <Ellosan@users.noreply.github.com>"
+pkgname=device-samsung-j5y17lte
+pkgdesc="Samsung Galaxy J5 (2017) (SM-J530F)"
+pkgver=4
+pkgrel=0
+url="https://github.com/Ellosan/cheip-os-j5y17lte"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	dtbtool-exynos
+	firmware-samsung-j5y17lte
+	linux-postmarketos-exynos7870
+	mkbootimg
+	postmarketos-base
+"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+	cheip-shell.env
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+
+	# Cheip OS: keep its renderer choice away from the Lumia display code
+	install -Dm644 "$srcdir"/cheip-shell.env "$pkgdir"/var/lib/cheip/shell.env
+	touch "$pkgdir"/var/lib/cheip/gpu-ui-off
+}
+
+sha512sums="
+fb5ebdffb7e5aa6a983c76bed4a10859e51b796d3a8094f7029d510c29b817161870bb6db867b5dc4d27ea629199d399ea90803b3dfe9f287794341084f84a96  deviceinfo
+64ff386167dbea995fe1e4760a73b432a0b77d4e3a7430ae1c4f9ba4f7192cd7962b73ad9644a58726f46ecf39ea6537f7d9fbedbc8a983110fa5c7334a6f02f  cheip-shell.env
+"

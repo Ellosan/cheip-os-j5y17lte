@@ -1,0 +1,92 @@
+name: Galaxy J5 2017, Linux 7.3 test images
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [j5y17lte-linux-7.3]
+    paths:
+      - .github/workflows/j5y17lte-linux-7.3.yml
+      - devices/samsung-j5y17lte/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: j5y17lte-linux-7.3
+  cancel-in-progress: true
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    env:
+      DEVICE: samsung-j5y17lte
+      PMAPORTS_BRANCH: v26.06
+      PMAPORTS_COMMIT: cc8ac8a7dc4fa1c06ee9bc7b35146e72d512467d
+      PMBOOTSTRAP_COMMIT: 1766d7e3661764f159cc9d9dc01f9ea8747582e0
+      # Test images only, and public: change it after the first login
+      PMOS_PASSWORD: "147147"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up pmbootstrap
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends kpartx openssl unzip
+          pmb="$RUNNER_TEMP/pmbootstrap"
+          work="$RUNNER_TEMP/pmbootstrap-work"
+          aports="$work/cache_git/pmaports"
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git "$pmb"
+          git -C "$pmb" fetch --depth 1 origin "$PMBOOTSTRAP_COMMIT"
+          git -C "$pmb" checkout --detach "$PMBOOTSTRAP_COMMIT"
+          mkdir -p "$RUNNER_TEMP/bin" "$work/cache_git" "$HOME/.config"
+          PYTHONPATH="$pmb" python3 -c 'from pmb.config import work_version; print(work_version)' > "$work/version"
+          ln -s "$pmb/pmbootstrap.py" "$RUNNER_TEMP/bin/pmbootstrap"
+          git clone --depth 1 --branch "$PMAPORTS_BRANCH" \
+            https://gitlab.nura.eco/nura/pmaports.git "$aports"
+          git -C "$aports" fetch --depth 1 origin "$PMAPORTS_COMMIT" main:refs/remotes/origin/main
+          git -C "$aports" switch -C "$PMAPORTS_BRANCH" "$PMAPORTS_COMMIT"
+          cat > "$HOME/.config/pmbootstrap_v3.cfg" <<EOF
+          [pmbootstrap]
+          aports = $aports
+          work = $work
+          is_default_channel = False
+          device = $DEVICE
+          service_manager = openrc
+          ui = console
+          user = cheip
+          hostname = cheip-j5
+          EOF
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "PMB_WORK=$work" >> "$GITHUB_ENV"
+          echo "PMB_APORTS=$aports" >> "$GITHUB_ENV"
+
+      - name: Build the kernel and device packages
+        run: bash devices/samsung-j5y17lte/build.sh kernel
+
+      - name: Build and check the plain console images
+        run: bash devices/samsung-j5y17lte/build.sh console
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j5-linux-7.3-console
+          path: dist/console/
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Build and check the Cheip OS images
+        run: bash devices/samsung-j5y17lte/build.sh cheip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j5-linux-7.3-cheip
+          path: dist/cheip/
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Show pmbootstrap log on failure
+        if: failure()
+        run: sudo tail -n 200 "$PMB_WORK/log.txt" || true

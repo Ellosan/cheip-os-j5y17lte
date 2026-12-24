@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J5 (2017) for Cheip OS. Step 5: motion sensors and compass.
+ *
+ * LSM6DS3 accelerometer and gyroscope, YAS537 magnetometer. No mount matrix
+ * yet: it has to be measured on the phone. The TMD3725 light and proximity
+ * sensor and the SX9320 grip sensor have no driver in this kernel.
+ */
+
+#include "exynos7870-j5y17lte-4-bluetooth.dts"
+
+&i2c5 {
+	samsung,i2c-sda-delay = <100>;
+	samsung,i2c-max-bus-freq = <400000>;
+
+	status = "okay";
+
+	magnetometer@2e {
+		compatible = "yamaha,yas537";
+		reg = <0x2e>;
+	};
+
+	imu@6b {
+		compatible = "st,lsm6ds3";
+		reg = <0x6b>;
+
+		interrupt-parent = <&gpa2>;
+		interrupts = <3 IRQ_TYPE_EDGE_RISING>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&accel_irq>;
+	};
+};

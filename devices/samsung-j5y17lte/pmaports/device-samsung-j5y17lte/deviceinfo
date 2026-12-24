@@ -1,0 +1,36 @@
+# Reference: <https://postmarketos.org/deviceinfo>
+# Please use double quotes only. You can source this file in shell
+# scripts.
+
+deviceinfo_format_version="0"
+deviceinfo_name="Samsung Galaxy J5 (2017)"
+deviceinfo_manufacturer="Samsung"
+deviceinfo_codename="samsung-j5y17lte"
+deviceinfo_year="2017"
+deviceinfo_arch="aarch64"
+
+# Device related
+deviceinfo_chassis="handset"
+deviceinfo_external_storage="true"
+deviceinfo_screen_width="720"
+deviceinfo_screen_height="1280"
+deviceinfo_drm="true"
+
+# Bootloader related (Samsung S-Boot, Odin/Heimdall download mode)
+# lzma: boot.img must fit the 32 MiB BOOT partition
+deviceinfo_initfs_compression="lzma"
+
+deviceinfo_flash_method="heimdall-bootimg"
+deviceinfo_generate_bootimg="true"
+deviceinfo_bootimg_qcdt="true"
+deviceinfo_bootimg_qcdt_type="exynos"
+deviceinfo_flash_pagesize="2048"
+deviceinfo_flash_offset_base="0x10000000"
+deviceinfo_flash_offset_kernel="0x00008000"
+deviceinfo_flash_offset_ramdisk="0x01000000"
+deviceinfo_flash_offset_second="0x00f00000"
+deviceinfo_flash_offset_tags="0x00000100"
+deviceinfo_flash_heimdall_partition_kernel="BOOT"
+
+# Kernel related: the first of the five steps (build.sh makes a boot image of each)
+deviceinfo_dtb="exynos/exynos7870-j5y17lte-1-boot"

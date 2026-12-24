@@ -1,0 +1,105 @@
+# Cheip OS: Linux 7.3 for the Galaxy J5 (2017), SM-J530F. The same source as
+# the Galaxy Tab A 10.1 port (devices/samsung-gtaxllte, same Exynos 7870), with
+# the J5's device trees: five of them, each adding one part to the one before
+# (see README.md). No overclock patches: the CPU and GPU stay at the clocks
+# the bootloader leaves, as this phone's voltages are not known yet.
+maintainer="Ellosan <Ellosan@users.noreply.github.com>"
+pkgname=linux-postmarketos-exynos7870
+pkgver=7.3.8
+pkgrel=0
+pkgdesc="Exynos 7870 Linux 7.3 for the Galaxy J5 2017 (Cheip OS)"
+arch="aarch64"
+_carch="arm64"
+_flavor="postmarketos-exynos7870"
+url="https://github.com/alessandro-fontana/linux-exynos7870"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+makedepends="
+	bc
+	bison
+	clang
+	elfutils-dev
+	flex
+	linux-headers
+	lld
+	llvm
+	openssl-dev
+	pahole
+	perl
+	postmarketos-installkernel
+	python3
+	zstd
+"
+
+# branch gtaxlwifi/7.3 (Linux 7.3.8)
+_commit="405038d55f42f9389d614bd2060851ac3561141e"
+_config="config-$_flavor.aarch64"
+_dts="
+	exynos7870-j5y17lte-1-boot.dts
+	exynos7870-j5y17lte-2-sdcard.dts
+	exynos7870-j5y17lte-3-battery.dts
+	exynos7870-j5y17lte-4-bluetooth.dts
+	exynos7870-j5y17lte-5-sensors.dts
+"
+
+# $_config is the tablet's: build.sh copies it here
+source="
+	linux-exynos7870-$_commit.tar.gz::https://github.com/alessandro-fontana/linux-exynos7870/archive/$_commit.tar.gz
+	$_config
+	config-j5y17lte.fragment
+	$_dts
+"
+builddir="$srcdir/linux-exynos7870-$_commit"
+
+prepare() {
+	default_prepare
+	cat "$srcdir/$_config" "$srcdir/config-j5y17lte.fragment" > .config
+	make ARCH="$_carch" LLVM=1 olddefconfig
+	grep '^CONFIG_' "$srcdir/config-j5y17lte.fragment" | while read -r line; do
+		grep -qxF "$line" .config || { echo "lost: $line" >&2; exit 1; }
+	done
+
+	for dts in $_dts; do
+		cp "$srcdir/$dts" arch/arm64/boot/dts/exynos/
+		echo "dtb-\$(CONFIG_ARCH_EXYNOS) += ${dts%.dts}.dtb" \
+			>> arch/arm64/boot/dts/exynos/Makefile
+	done
+}
+
+build() {
+	unset LDFLAGS
+	make ARCH="$_carch" LLVM=1 HOSTLDFLAGS="-fuse-ld=lld" KCFLAGS="-mcpu=cortex-a53" \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1))-cheip-os" \
+		KBUILD_BUILD_USER="cheip" KBUILD_BUILD_HOST="cheip-os"
+}
+
+package() {
+	mkdir -p "$pkgdir"/boot
+
+	# The bootloader does not support zipped kernels
+	make install dtbs_install modules_install \
+		ARCH="$_carch" \
+		LLVM=1 \
+		INSTALL_PATH="$pkgdir"/boot \
+		INSTALL_MOD_PATH="$pkgdir"/usr \
+		INSTALL_MOD_STRIP=1 \
+		INSTALL_DTBS_PATH="$pkgdir"/boot/dtbs
+	rm -f "$pkgdir"/usr/lib/modules/*/build "$pkgdir"/usr/lib/modules/*/source
+
+	install -D "$builddir"/include/config/kernel.release \
+		"$pkgdir"/usr/share/kernel/"$_flavor"/kernel.release
+
+	install -Dm644 "$builddir"/arch/"$_carch"/boot/Image \
+		"$pkgdir"/boot/vmlinuz
+}
+
+sha512sums="
+9b00ceb406671731b29a04e12c81ec6e931d5764b972b592bb4df39429369d1e02a515e7349ff6c35d9a36a849f5939b66f3f63aaf81440180adc09ec3f5d0ff  linux-exynos7870-405038d55f42f9389d614bd2060851ac3561141e.tar.gz
+db801ea7cebe85c0f7db18e049ba168a6818eb8856f8fe9b3c286c708fb412fbf1df00bcf54e92497c544ae9df5f3a209e4c02197e8793e7be70546e17d2c633  config-postmarketos-exynos7870.aarch64
+25c76437cb435bae67ba8e3aa30817ee8a84a3dc8dcb6792963edb16daee8e8c564914c47fe90f95a3dbec3951b9c62050aed9df497895436e34503da778da55  config-j5y17lte.fragment
+d667a888dfc6f24b60ecb6c36cf3f02155dbb32ae9c3214207fbb11cd02d200ca5b54ef78ea6d58a83b9fe15f5a3b98eed5363be78b2f89720afbb73496261df  exynos7870-j5y17lte-1-boot.dts
+e0e664556fd53698913263b9abfd63358d1c2e3c4a747e6be377a97104232e9fcc6d860c1dba3a56479944548f771d2ae1e7167816dcc139ce906bd2b2aca0f6  exynos7870-j5y17lte-2-sdcard.dts
+85bb003de40555602c5c0b2b0766a3d24baf7747bebcc1d91c61bbbbcff2922cc333fb9e7b4cfb6dbff7cbbc9dde1ffcba0f6ad46cb1b8c20e480899d925b91f  exynos7870-j5y17lte-3-battery.dts
+273350c20c849849739a7111ff60454d4f06b968978600f31109ef46623ea71df9df720443c5946c392284424414555415b9418df0178c881b5e2f86bc408008  exynos7870-j5y17lte-4-bluetooth.dts
+426ddb0bfed8e8a010a9d7368d443314023e4425dcba18c461b5bf09d7e57891f95874826f39a122748797b592e2889c4638757a9712b841e2f3f0152e2fc0d9  exynos7870-j5y17lte-5-sensors.dts
+"

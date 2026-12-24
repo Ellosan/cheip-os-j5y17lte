@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Galaxy J5 (2017) for Cheip OS. Step 2: the microSD slot. */
+
+#include "exynos7870-j5y17lte-1-boot.dts"
+
+/*
+ * As on the Galaxy J7 (2016) and J6 of the same chip, in this kernel tree. The
+ * card is polled for (broken-cd): the detect line is gpa0-1, but which level
+ * means "inserted" is not checked yet.
+ */
+&mmc2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&sd2_clk &sd2_cmd &sd2_bus1 &sd2_bus4 &dwmmc2_irq>;
+
+	vmmc-supply = <&vdd_fixed_mmc2>;
+	vqmmc-supply = <&vdd_ldo2>;
+
+	bus-width = <4>;
+	card-detect-delay = <200>;
+	fifo-depth = <64>;
+	samsung,dw-mshc-ciu-div = <3>;
+	samsung,dw-mshc-sdr-timing = <0 3>;
+	samsung,dw-mshc-ddr-timing = <1 2>;
+	cap-sd-highspeed;
+	sd-uhs-sdr50;
+	sd-uhs-sdr104;
+	broken-cd;
+	disable-wp;
+
+	status = "okay";
+};
