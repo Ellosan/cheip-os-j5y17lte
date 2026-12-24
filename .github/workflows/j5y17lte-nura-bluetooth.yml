@@ -1,0 +1,163 @@
+name: Galaxy J5 2017 Nura Bluetooth test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/j5y17lte-nura-bluetooth.yml
+      - devices/samsung-j5y17lte/kernel/0001-describe-bcm4345c0-bluetooth.patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: j5y17lte-nura-bluetooth
+  cancel-in-progress: true
+
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      DEVICE: samsung-j5y17lte
+      PMAPORTS_BRANCH: v26.06
+      PMAPORTS_COMMIT: cc8ac8a7dc4fa1c06ee9bc7b35146e72d512467d
+      PMBOOTSTRAP_COMMIT: 1766d7e3661764f159cc9d9dc01f9ea8747582e0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up pmbootstrap and the J5 device port
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends device-tree-compiler kpartx openssl unzip
+          pmb="$RUNNER_TEMP/pmbootstrap"
+          work="$RUNNER_TEMP/pmbootstrap-work"
+          aports="$work/cache_git/pmaports"
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git "$pmb"
+          git -C "$pmb" fetch --depth 1 origin "$PMBOOTSTRAP_COMMIT"
+          git -C "$pmb" checkout --detach "$PMBOOTSTRAP_COMMIT"
+          mkdir -p "$RUNNER_TEMP/bin" "$work/cache_git" "$HOME/.config"
+          PYTHONPATH="$pmb" python3 -c 'from pmb.config import work_version; print(work_version)' > "$work/version"
+          ln -s "$pmb/pmbootstrap.py" "$RUNNER_TEMP/bin/pmbootstrap"
+          git clone --depth 1 --branch "$PMAPORTS_BRANCH" \
+            https://gitlab.nura.eco/nura/pmaports.git "$aports"
+          git -C "$aports" fetch --depth 1 origin "$PMAPORTS_COMMIT" main:refs/remotes/origin/main
+          git -C "$aports" switch -C "$PMAPORTS_BRANCH" "$PMAPORTS_COMMIT"
+          deviceinfo="$(find "$aports/device" -path "*/device-$DEVICE/deviceinfo" -print -quit)"
+          test -f "$deviceinfo"
+          grep -Fx 'deviceinfo_arch="aarch64"' "$deviceinfo"
+          git -C "$pmb" rev-parse HEAD
+          git -C "$aports" rev-parse HEAD
+          cat > "$HOME/.config/pmbootstrap_v3.cfg" <<EOF
+          [pmbootstrap]
+          aports = $aports
+          work = $work
+          is_default_channel = False
+          device = $DEVICE
+          service_manager = openrc
+          ui = console
+          user = nura
+          hostname = nura-j5
+          EOF
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "PMB_WORK=$work" >> "$GITHUB_ENV"
+          echo "PMB_APORTS=$aports" >> "$GITHUB_ENV"
+
+      - name: Build the kernel with the J5 Bluetooth board patch
+        shell: bash
+        run: |
+          aport="$PMB_APORTS/device/testing/linux-postmarketos-exynos7870"
+          install -m 0644 devices/samsung-j5y17lte/kernel/0001-describe-bcm4345c0-bluetooth.patch \
+            "$aport/j5-bluetooth.patch.txt"
+
+          python3 - "$aport/APKBUILD" <<'PY'
+          import sys
+          from pathlib import Path
+
+          recipe = Path(sys.argv[1])
+          contents = recipe.read_text()
+          edits = [
+              ("pkgrel=4\n", "pkgrel=104\n"),
+              ('source="\n', 'source="\n\tj5-bluetooth.patch.txt\n'),
+              (
+                  '\tdone\n}\n\nbuild()',
+                  '\tdone\n\tpatch -p1 < "$srcdir/j5-bluetooth.patch.txt"\n}\n\nbuild()',
+              ),
+          ]
+          for before, after in edits:
+              if contents.count(before) != 1:
+                  raise SystemExit(f"Unexpected pinned kernel recipe near {before!r}")
+              contents = contents.replace(before, after, 1)
+          recipe.write_text(contents)
+          PY
+
+          pmbootstrap -y checksum linux-postmarketos-exynos7870
+          pmbootstrap -y build --arch aarch64 linux-postmarketos-exynos7870
+
+      - name: Build and verify the experimental Bluetooth recovery ZIP
+        shell: bash
+        run: |
+          test "$(pmbootstrap config device)" = "$DEVICE"
+          test "$(pmbootstrap config ui)" = console
+
+          # The published image uses a disposable local console password.
+          pmbootstrap -y install --android-recovery-zip \
+            --recovery-install-partition system --no-sshd --password 147147 \
+            --add bluez,bluez-openrc
+
+          rootfs="$PMB_WORK/chroot_rootfs_$DEVICE"
+          installed="$rootfs/lib/apk/db/installed"
+          sudo grep -qx "P:device-$DEVICE" "$installed"
+          sudo awk -v RS='' '
+            /(^|\n)P:linux-postmarketos-exynos7870(\n|$)/ &&
+            /(^|\n)V:6\.15-r104(\n|$)/ { found = 1 }
+            END { exit !found }
+          ' "$installed"
+          sudo test -x "$rootfs/usr/bin/bluetoothctl"
+          dtb="$rootfs/boot/exynos7870-j5y17lte.dtb"
+          uart="$(sudo fdtget -t s "$dtb" /aliases serial1)"
+          test "${uart##*/}" = serial@13810000
+          test "$(sudo fdtget -t s "$dtb" "$uart" status)" = okay
+          test "$(sudo fdtget -t s "$dtb" "$uart/bluetooth" compatible)" = brcm,bcm43438-bt
+          test "$(sudo fdtget -t u "$dtb" "$uart/bluetooth" max-speed)" = 115200
+          sudo grep -aFq 'brcm,bcm43438-bt' "$rootfs/boot/boot.img"
+          if sudo grep -Eq '^P:(cheip-|postmarketos-ui-cheip)' "$installed"; then
+            echo 'Unexpected Cheip package in the plain Nura baseline.'
+            exit 1
+          fi
+          test "$(sudo head -c 8 "$rootfs/boot/boot.img")" = 'ANDROID!'
+          sudo grep -aFq 'samsung,j5y17lte' "$rootfs/boot/boot.img"
+          test "$(sudo stat -c %s "$rootfs/boot/boot.img")" -le $((32 * 1024 * 1024))
+
+          installer_dir="$PMB_WORK/chroot_native/var/lib/postmarketos-android-recovery-installer"
+          mapfile -t zips < <(sudo find "$installer_dir" -maxdepth 2 -type f -name '*.zip')
+          test "${#zips[@]}" -eq 1
+          mkdir -p dist
+          installer=nura-v26.06-sm-j530f-ds-bluetooth-01-recovery.zip
+          sudo install -m 0644 "${zips[0]}" "dist/$installer"
+          unzip -tq "dist/$installer"
+          unzip -Z1 "dist/$installer" | grep -Fx 'META-INF/com/google/android/update-binary'
+          unzip -Z1 "dist/$installer" | grep -Fx 'rootfs.tar.gz'
+          options="$(unzip -p "dist/$installer" chroot/install_options)"
+          grep -Fx "DEVICE='$DEVICE'" <<< "$options"
+          grep -Fx "INSTALL_PARTITION='system'" <<< "$options"
+          grep -Fx "FLASH_KERNEL='true'" <<< "$options"
+          (cd dist && sha256sum "$installer" | tee "$installer.sha256")
+
+      - name: Show pmbootstrap log on failure
+        if: failure()
+        run: |
+          if [ -f "$PMB_WORK/log.txt" ]; then
+            sudo tail -n 150 "$PMB_WORK/log.txt"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nura-v26.06-sm-j530f-ds-bluetooth-01-recovery
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
