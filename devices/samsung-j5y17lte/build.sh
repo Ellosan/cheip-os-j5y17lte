@@ -24,23 +24,21 @@ pmb() { pmbootstrap -y "$@"; }
 # need <what> <command>: a check that says what is missing
 need() { what="$1"; shift; "$@" || { echo "check failed: $what" >&2; exit 1; }; }
 
-# freedesktop.org now sends bzip2 under the .tar.gz name. Put the gzip file the
-# package expects in pmbootstrap's download cache; its checksum still decides.
+# freedesktop.org limits downloads and mixes up its archive formats. Make the
+# same archive from the release tag (libcamera's GitHub mirror) and put it in
+# pmbootstrap's download cache; the package's checksum still decides.
 fetch_libcamera() {
 	version="$(sed -n 's/^_pkgver=//p' "$PMB_APORTS/device/testing/libcamera/APKBUILD")"
 	file="libcamera-v$version.tar.gz"
 	tmp="$(mktemp -d)"
-	curl -fsSL --retry 3 -o "$tmp/download" \
-		"https://gitlab.freedesktop.org/camera/libcamera/-/archive/v$version/$file"
-	if bzip2 -t "$tmp/download" 2>/dev/null; then
-		bzip2 -dc "$tmp/download" | gzip -n -6 > "$tmp/$file"
-	else
-		mv "$tmp/download" "$tmp/$file"
-	fi
+	git clone -q --bare --depth 1 -b "v$version" \
+		https://github.com/libcamera-org/libcamera.git "$tmp/git"
+	git -C "$tmp/git" archive --format=tar --prefix="libcamera-v$version/" "v$version" |
+		gzip -n -6 > "$tmp/$file"
 	(cd "$tmp" && grep "  $file\$" "$PMB_APORTS/device/testing/libcamera/APKBUILD" | sha512sum -c -)
 	sudo mkdir -p "$PMB_WORK/cache_distfiles"
 	sudo install -m 0644 "$tmp/$file" "$PMB_WORK/cache_distfiles/$file"
-	rm -r "$tmp"
+	rm -rf "$tmp"
 }
 
 build_kernel() {
