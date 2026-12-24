@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J5 (2017) for Cheip OS. Step 9: NFC.
+ *
+ * Samsung's chip ("N5" in its kernel, with standard NCI commands) with the
+ * kernel's driver for the earlier S3FWRN5, using the firmware already in the
+ * chip. Pins from Samsung's device tree. Whether this chip answers that
+ * driver is not known until it runs on the phone.
+ */
+
+#include "exynos7870-j5y17lte-8-camera.dts"
+
+/ {
+	nfc_pvdd: regulator-nfc-pvdd {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_nfc_pvdd";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&gpd2 1 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-always-on;
+	};
+};
+
+&pinctrl_alive {
+	nfc_irq: nfc-irq-pins {
+		samsung,pins = "gpa2-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+};
+
+&pinctrl_nfc {
+	/* The chip asks the PMU for its clock */
+	nfc_clkreq: nfc-clkreq-pins {
+		samsung,pins = "gpc2-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR1>;
+	};
+};
+
+&hsi2c4 {
+	clock-frequency = <300000>;
+
+	status = "okay";
+
+	nfc@27 {
+		compatible = "samsung,s3fwrn5-i2c";
+		reg = <0x27>;
+
+		interrupt-parent = <&gpa2>;
+		interrupts = <6 IRQ_TYPE_EDGE_RISING>;
+
+		en-gpios = <&gpc2 2 GPIO_ACTIVE_HIGH>;
+		wake-gpios = <&gpd4 1 GPIO_ACTIVE_HIGH>;
+		samsung,pmu-clkreq = <&pmu_system_controller 0x600c>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_irq>, <&nfc_clkreq>;
+	};
+};

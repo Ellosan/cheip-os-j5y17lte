@@ -1,0 +1,62 @@
+From: Ellosan <Ellosan@users.noreply.github.com>
+Subject: [PATCH] nfc: s3fwrn5: set the clock request polarity of Exynos 7870
+
+As Samsung's sec_nfc driver does at probe.
+
+---
+diff --git a/drivers/nfc/s3fwrn5/i2c.c b/drivers/nfc/s3fwrn5/i2c.c
+index 4ba7626..3150ca7 100644
+--- a/drivers/nfc/s3fwrn5/i2c.c
++++ b/drivers/nfc/s3fwrn5/i2c.c
+@@ -10,7 +10,10 @@
+ #include <linux/i2c.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/delay.h>
++#include <linux/mfd/syscon.h>
+ #include <linux/module.h>
++#include <linux/property.h>
++#include <linux/regmap.h>
+ 
+ #include <net/nfc/nfc.h>
+ 
+@@ -144,6 +147,28 @@ static irqreturn_t s3fwrn5_i2c_irq_thread_fn(int irq, void *phy_id)
+ 	return IRQ_HANDLED;
+ }
+ 
++/*
++ * On Exynos 7870 the chip asks the SoC for its clock on a pin that goes to the
++ * PMU: the register has to be told that the request is active high.
++ */
++#define EXYNOS_NFC_CLKCTRL_REQ_POLA	BIT(4)
++
++static int s3fwrn5_i2c_clkreq(struct device *dev)
++{
++	struct regmap *pmu;
++	unsigned int reg;
++
++	if (!device_property_present(dev, "samsung,pmu-clkreq"))
++		return 0;
++
++	pmu = syscon_regmap_lookup_by_phandle_args(dev->of_node,
++						   "samsung,pmu-clkreq", 1, &reg);
++	if (IS_ERR(pmu))
++		return PTR_ERR(pmu);
++
++	return regmap_write(pmu, reg, EXYNOS_NFC_CLKCTRL_REQ_POLA);
++}
++
+ static int s3fwrn5_i2c_probe(struct i2c_client *client)
+ {
+ 	struct s3fwrn5_i2c_phy *phy;
+@@ -179,6 +204,11 @@ static int s3fwrn5_i2c_probe(struct i2c_client *client)
+ 		return dev_err_probe(&client->dev, PTR_ERR(phy->clk),
+ 				     "failed to get clock\n");
+ 
++	ret = s3fwrn5_i2c_clkreq(&client->dev);
++	if (ret)
++		return dev_err_probe(&client->dev, ret,
++				     "failed to set the clock request\n");
++
+ 	ret = s3fwrn5_probe(&phy->common.ndev, phy, &phy->i2c_dev->dev,
+ 			    &i2c_phy_ops);
+ 	if (ret < 0)

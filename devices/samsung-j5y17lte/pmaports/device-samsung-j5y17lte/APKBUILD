@@ -3,23 +3,32 @@
 maintainer="Ellosan <Ellosan@users.noreply.github.com>"
 pkgname=device-samsung-j5y17lte
 pkgdesc="Samsung Galaxy J5 (2017) (SM-J530F)"
-pkgver=4
+pkgver=5
 pkgrel=0
 url="https://github.com/Ellosan/cheip-os-j5y17lte"
 license="MIT"
 arch="aarch64"
 options="!check !archcheck"
+install="$pkgname.post-install"
 depends="
 	dtbtool-exynos
 	firmware-samsung-j5y17lte
+	libcamera-gstreamer
+	libcamera-ipa
+	libcamera-tools
 	linux-postmarketos-exynos7870
 	mkbootimg
+	neard
 	postmarketos-base
+	python3
+	v4l-utils
 "
 makedepends="devicepkg-dev"
 source="
 	deviceinfo
 	cheip-shell.env
+	j5-offcharge
+	j5-offcharge.initd
 "
 
 build() {
@@ -32,9 +41,15 @@ package() {
 	# Cheip OS: keep its renderer choice away from the Lumia display code
 	install -Dm644 "$srcdir"/cheip-shell.env "$pkgdir"/var/lib/cheip/shell.env
 	touch "$pkgdir"/var/lib/cheip/gpu-ui-off
+
+	# plugged in while off: the battery on screen, nothing else starts
+	install -Dm755 "$srcdir"/j5-offcharge "$pkgdir"/usr/libexec/j5-offcharge
+	install -Dm755 "$srcdir"/j5-offcharge.initd "$pkgdir"/etc/init.d/j5-offcharge
 }
 
 sha512sums="
 fb5ebdffb7e5aa6a983c76bed4a10859e51b796d3a8094f7029d510c29b817161870bb6db867b5dc4d27ea629199d399ea90803b3dfe9f287794341084f84a96  deviceinfo
 64ff386167dbea995fe1e4760a73b432a0b77d4e3a7430ae1c4f9ba4f7192cd7962b73ad9644a58726f46ecf39ea6537f7d9fbedbc8a983110fa5c7334a6f02f  cheip-shell.env
+00aaaa08705f4fe8fdbd595b23007ac7cfe2e8e1d66a4078eb64b8e742ccdfdc2ef17e8a8da41c9dad91c8e148b6ef9f96f7512d629a2bf6c42817f1ebfb1084  j5-offcharge
+b9dc59fb1c564a2534dc6edee433d953301abc1d9fc887ce047f832a6b0f7f949952cebc0521fcab8ef38e1c049bdbcc194a4ab91713325a3fdf2c42bbc6882a  j5-offcharge.initd
 "

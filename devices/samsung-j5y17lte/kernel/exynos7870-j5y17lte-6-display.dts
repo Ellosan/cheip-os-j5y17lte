@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J5 (2017) for Cheip OS. Step 6: the real display driver, with
+ * brightness and screen off, in place of the bootloader's framebuffer.
+ *
+ * Reset pin, supplies and clocks from Samsung's device tree and s6e8aa5x01
+ * panel driver; the rest as on the Galaxy J6, same SoC and panel controller.
+ */
+
+#include "exynos7870-j5y17lte-5-sensors.dts"
+
+/ {
+	chosen {
+		/delete-node/ framebuffer@67000000;
+	};
+
+	reserved-memory {
+		/* Where the bootloader's picture is until the driver takes over */
+		cont_splash_mem: framebuffer@67000000 {
+			iommu-addresses = <&decon 0x67000000 (720 * 1280 * 4)>;
+		};
+	};
+};
+
+&decon {
+	memory-region = <&cont_splash_mem>;
+
+	status = "okay";
+};
+
+&dsi {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	samsung,burst-clock-frequency = <500000000>;
+	samsung,esc-clock-frequency = <16000000>;
+	samsung,pll-clock-frequency = <26000000>;
+
+	status = "okay";
+
+	panel@0 {
+		compatible = "samsung,s6e8aa5x01-j5y17";
+		reg = <0>;
+
+		reset-gpios = <&gpd3 4 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&vdd_ldo29>;
+		vci-supply = <&vdd_ldo30>;
+	};
+};
+
+/* The panel's own supplies: off with the screen */
+&vdd_ldo29 {
+	/delete-property/ regulator-always-on;
+};
+
+&vdd_ldo30 {
+	/delete-property/ regulator-always-on;
+};

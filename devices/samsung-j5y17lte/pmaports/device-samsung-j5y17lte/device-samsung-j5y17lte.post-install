@@ -1,0 +1,3 @@
+#!/bin/sh
+rc-update -q add j5-offcharge boot
+exit 0

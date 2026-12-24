@@ -1,0 +1,92 @@
+From: Ellosan <Ellosan@users.noreply.github.com>
+Subject: [PATCH] drm/panel, power: supply, mfd: build the Galaxy J5 (2017) drivers
+
+The sources are next to this patch, in drivers/. The charger also gets the
+interrupts of the S2MU005's cable detection.
+
+---
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index 67fc671..fde5b51 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -1084,6 +1084,15 @@ config DRM_PANEL_SAMSUNG_S6E8AA5X01_AMS561RA01
+ 	  ~5.6 inch AMOLED display, and the controller is driven by the MIPI
+ 	  DSI protocol with 4 lanes.
+ 
++config DRM_PANEL_SAMSUNG_S6E8AA5X01_J5Y17
++	tristate "Samsung Galaxy J5 (2017) panel with S6E8AA5X01 controller"
++	depends on GPIOLIB && OF && REGULATOR
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  The 5.2 inch 720x1280 AMOLED panel of the Samsung Galaxy J5 (2017),
++	  with its brightness control.
++
+ config DRM_PANEL_SAMSUNG_S6E8FC0
+ 	tristate "Samsung S6E8FC0 DSI controller"
+ 	depends on OF
+diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
+index 3b523cf..cee0927 100644
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -107,6 +107,7 @@ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E88A0_AMS427AP24) += panel-samsung-s6e88a0-ams4
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E88A0_AMS452EF01) += panel-samsung-s6e88a0-ams452ef01.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E8AA0) += panel-samsung-s6e8aa0.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E8AA5X01_AMS561RA01) += panel-samsung-s6e8aa5x01-ams561ra01.o
++obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E8AA5X01_J5Y17) += panel-samsung-s6e8aa5x01-j5y17.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E8FC0) += panel-samsung-s6e8fc0-m1906f9.o
+ obj-$(CONFIG_DRM_PANEL_SAMSUNG_SOFEF00) += panel-samsung-sofef00.o
+ obj-$(CONFIG_DRM_PANEL_SEIKO_43WVF1G) += panel-seiko-43wvf1g.o
+diff --git a/drivers/mfd/sec-common.c b/drivers/mfd/sec-common.c
+index fe92bc4..35a76d9 100644
+--- a/drivers/mfd/sec-common.c
++++ b/drivers/mfd/sec-common.c
+@@ -111,8 +111,15 @@ static const struct resource s2mu005_muic_resources[] = {
+ 	DEFINE_RES_IRQ_NAMED(S2MU005_IRQ_MUIC_DETACH, "detach"),
+ };
+ 
++static const struct resource s2mu005_charger_resources[] = {
++	DEFINE_RES_IRQ_NAMED(S2MU005_IRQ_MUIC_ATTACH, "attach"),
++	DEFINE_RES_IRQ_NAMED(S2MU005_IRQ_MUIC_DETACH, "detach"),
++	DEFINE_RES_IRQ_NAMED(S2MU005_IRQ_MUIC_VBUSON, "vbus-on"),
++	DEFINE_RES_IRQ_NAMED(S2MU005_IRQ_MUIC_VBUSOFF, "vbus-off"),
++};
++
+ static const struct mfd_cell s2mu005_devs[] = {
+-	MFD_CELL_NAME("s2mu005-charger"),
++	MFD_CELL_RES("s2mu005-charger", s2mu005_charger_resources),
+ 	MFD_CELL_OF("s2mu005-flash", NULL, NULL, 0, 0, "samsung,s2mu005-flash"),
+ 	MFD_CELL_OF("s2mu005-muic", s2mu005_muic_resources, NULL, 0, 0, "samsung,s2mu005-muic"),
+ 	MFD_CELL_OF("s2mu005-rgb", NULL, NULL, 0, 0, "samsung,s2mu005-rgb"),
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index 3cb674b..0639d25 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -898,6 +898,15 @@ config CHARGER_S2M
+ 	  devices provide USB power supply information and also required
+ 	  for USB OTG role switching.
+ 
++config CHARGER_S2MU005_SAFE
++	tristate "Samsung S2MU005 charger with battery temperature control"
++	depends on MFD_SEC_CORE
++	depends on IIO
++	help
++	  Charging with the Samsung S2MU005 on boards that have the battery
++	  thermistor on an ADC of the SoC, such as the Galaxy J5 (2017).
++	  Do not enable CHARGER_S2M as well: both drive the same chip.
++
+ config CHARGER_SGM41542
+ 	tristate "SGM41542 charger driver"
+ 	depends on I2C
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index 0bb801d..313ccd3 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -109,6 +109,7 @@ obj-$(CONFIG_CHARGER_BQ25630)	+= bq25630_charger.o
+ obj-$(CONFIG_CHARGER_BQ256XX)	+= bq256xx_charger.o
+ obj-$(CONFIG_CHARGER_RK817)	+= rk817_charger.o
+ obj-$(CONFIG_CHARGER_S2M)	+= s2m-charger.o
++obj-$(CONFIG_CHARGER_S2MU005_SAFE)	+= s2mu005-safe-charger.o
+ obj-$(CONFIG_CHARGER_SGM41542)	+= sgm41542_charger.o
+ obj-$(CONFIG_CHARGER_SMB347)	+= smb347-charger.o
+ obj-$(CONFIG_CHARGER_TPS65090)	+= tps65090-charger.o

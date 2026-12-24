@@ -21,15 +21,21 @@ REPO_ROOT="$(cd "$DEVICE_DIR/../.." && pwd)"
 OUT="${OUT:-$REPO_ROOT/dist}"
 UI="${1:?kernel, console or cheip}"
 pmb() { pmbootstrap -y "$@"; }
+# need <what> <command>: a check that says what is missing
+need() { what="$1"; shift; "$@" || { echo "check failed: $what" >&2; exit 1; }; }
 
 build_kernel() {
 	rm -rf "$PMB_APORTS"/device/*/linux-postmarketos-exynos7870 "$PMB_APORTS"/device/*/device-$DEVICE
 	k="$PMB_APORTS/device/testing/linux-postmarketos-exynos7870"
 	mkdir -p "$k"
-	cp "$DEVICE_DIR"/kernel/{APKBUILD,config-j5y17lte.fragment,exynos7870-j5y17lte-*.dts} "$k/"
+	cp "$DEVICE_DIR"/kernel/{APKBUILD,config-j5y17lte.fragment,add-drivers.sh,000[2-9]-*.patch,drivers/*.c,exynos7870-j5y17lte-*.dts} "$k/"
 	cp "$REPO_ROOT/devices/samsung-gtaxllte/kernel/config-postmarketos-exynos7870.aarch64" "$k/"
 	cp -r "$DEVICE_DIR/pmaports/device-$DEVICE" "$PMB_APORTS/device/testing/"
+	# libcamera with the Exynos 7870 receiver: the tablet's, over pmaports' own
+	rm -rf "$PMB_APORTS"/temp/libcamera "$PMB_APORTS"/device/testing/libcamera
+	cp -r "$REPO_ROOT/devices/samsung-gtaxllte/pmaports/libcamera" "$PMB_APORTS/device/testing/"
 	pmb build --arch aarch64 linux-postmarketos-exynos7870
+	pmb build --arch aarch64 libcamera
 	pmb build --arch aarch64 device-$DEVICE
 }
 
@@ -48,14 +54,16 @@ build_image() {
 		--password "$PMOS_PASSWORD" --add bluez,bluez-openrc,evtest
 
 	root="$PMB_WORK/chroot_rootfs_$DEVICE"
-	sudo awk -v RS='' '/P:linux-postmarketos-exynos7870\n/ && /V:7\.3\.8-r/ {f=1} END {exit !f}' \
-		"$root/lib/apk/db/installed"
-	sudo test -e "$root/usr/sbin/sshd"
-	[ "$UI" != cheip ] || sudo test -x "$root/usr/bin/cheip-shell"
+	need "package list" sudo test -s "$root/lib/apk/db/installed"
+	installed="$(sudo awk '/^P:/ {p = substr($0, 3)} /^V:/ {print p "=" substr($0, 3)}' \
+		"$root/lib/apk/db/installed")"
+	need "Linux 7.3.8" grep -q '^linux-postmarketos-exynos7870=7\.3\.8-r' <<< "$installed"
+	need "SSH server" grep -q '^openssh-server' <<< "$installed"
+	[ "$UI" != cheip ] || need "Cheip OS shell" sudo test -x "$root/usr/bin/cheip-shell"
 
 	mapfile -t zips < <(sudo find "$PMB_WORK/chroot_native/var/lib/postmarketos-android-recovery-installer" \
 		-maxdepth 2 -name '*.zip')
-	test "${#zips[@]}" -eq 1
+	need "one recovery zip (found: ${zips[*]:-none})" test "${#zips[@]}" -eq 1
 	zip="$out/j5-$UI-recovery.zip"
 	sudo install -m 0644 "${zips[0]}" "$zip"
 	unzip -tq "$zip"
@@ -65,7 +73,7 @@ build_image() {
 	grep -Fx "FLASH_KERNEL='true'" <<< "$options"
 
 	# The same kernel and initramfs with each step's device tree
-	for dts in "$DEVICE_DIR"/kernel/exynos7870-j5y17lte-[0-9]-*.dts; do
+	for dts in "$DEVICE_DIR"/kernel/exynos7870-j5y17lte-[0-9]*-*.dts; do
 		name="$(basename "$dts" .dts)"
 		step="${name#exynos7870-j5y17lte-}"
 		echo "deviceinfo_dtb=\"exynos/$name\"" | sudo tee "$root/etc/deviceinfo" >/dev/null

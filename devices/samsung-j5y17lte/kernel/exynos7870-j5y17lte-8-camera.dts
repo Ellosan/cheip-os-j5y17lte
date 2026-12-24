@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J5 (2017) for Cheip OS. Step 8: rear camera and torch.
+ *
+ * Sony IMX258, four lanes to CSIS0, with a DW9807 focus motor. Pins, supplies
+ * and clock from Samsung's device tree. The front camera (S5K3M3) has no
+ * driver in this kernel.
+ */
+
+#include "exynos7870-j5y17lte-7-charging.dts"
+
+#include <dt-bindings/leds/common.h>
+
+/ {
+	/* Rear and front camera */
+	cam_iovdd: regulator-cam-iovdd {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_cam_io_1p8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&gpd4 3 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	cam_dvdd: regulator-cam-dvdd {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_cam_core_1p2";
+		regulator-min-microvolt = <1200000>;
+		regulator-max-microvolt = <1200000>;
+		gpio = <&gpf4 1 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	cam_avdd: regulator-cam-avdd {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_cam_a_2p8";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&gpd3 5 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	cam_afvdd: regulator-cam-afvdd {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_cam_af_2p8";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&gpd1 1 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led-torch {
+			function = LED_FUNCTION_TORCH;
+			color = <LED_COLOR_ID_WHITE>;
+			gpios = <&gpd3 3 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+	};
+};
+
+&csis {
+	status = "okay";
+};
+
+&csis0_port {
+	csis0_in: endpoint {
+		data-lanes = <1 2 3 4>;
+		remote-endpoint = <&imx258_out>;
+	};
+};
+
+&hsi2c1 {
+	clock-frequency = <400000>;
+
+	status = "okay";
+
+	camera@1a {
+		compatible = "sony,imx258";
+		reg = <0x1a>;
+
+		clocks = <&cmu_mif CLK_GOUT_MIF_CMU_ISP_SENSOR0>;
+		assigned-clocks = <&cmu_mif CLK_MOUT_MIF_CMU_ISP_SENSOR0>,
+				  <&cmu_mif CLK_DOUT_MIF_CMU_ISP_SENSOR0>;
+		assigned-clock-parents = <&oscclk>, <0>;
+		assigned-clock-rates = <0>, <26000000>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&fimc_is_mclk0_fn>;
+
+		vana-supply = <&cam_avdd>;
+		vdig-supply = <&cam_dvdd>;
+		vif-supply = <&cam_iovdd>;
+		reset-gpios = <&gpd4 2 GPIO_ACTIVE_LOW>;
+
+		orientation = <1>;
+		rotation = <270>;
+		lens-focus = <&rear_vcm>;
+
+		port {
+			imx258_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <640250000 321750000>;
+				remote-endpoint = <&csis0_in>;
+			};
+		};
+	};
+};
+
+&hsi2c2 {
+	clock-frequency = <400000>;
+
+	status = "okay";
+
+	rear_vcm: lens@c {
+		compatible = "dongwoon,dw9807-vcm";
+		reg = <0x0c>;
+		vdd-supply = <&cam_afvdd>;
+	};
+};

@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J5 (2017) for Cheip OS. Step 7: charging with temperature control.
+ *
+ * The S2MU005 charger with this port's own driver (drivers/), which reads the
+ * battery thermistor on channel 1 of the SoC's ADC and does not charge
+ * without it.
+ */
+
+#include "exynos7870-j5y17lte-6-display.dts"
+
+/* As on the Galaxy Tab A 10.1 (exynos7870-gtaxlwifi.dts) */
+&soc {
+	adc: adc@10550000 {
+		compatible = "samsung,exynos7870-adc";
+		reg = <0x10550000 0x100>;
+
+		interrupts = <GIC_SPI 395 IRQ_TYPE_LEVEL_HIGH>;
+
+		clocks = <&cmu_mif CLK_GOUT_MIF_WRAP_ADC_IF_PCLK_S0>;
+		clock-names = "adc";
+
+		#io-channel-cells = <1>;
+	};
+};
+
+&pinctrl_alive {
+	if_pmic_irq: if-pmic-irq-pins {
+		samsung,pins = "gpa2-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5433_PIN_DRV_FAST_SR4>;
+	};
+};
+
+&i2c4 {
+	samsung,i2c-sda-delay = <100>;
+	samsung,i2c-max-bus-freq = <400000>;
+
+	status = "okay";
+
+	pmic@3d {
+		compatible = "samsung,s2mu005-pmic";
+		reg = <0x3d>;
+
+		interrupt-parent = <&gpa2>;
+		interrupts = <7 IRQ_TYPE_LEVEL_LOW>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&if_pmic_irq>;
+
+		wakeup-source;
+
+		monitored-battery = <&battery>;
+		io-channels = <&adc 1>;
+		io-channel-names = "battery-temp";
+	};
+};

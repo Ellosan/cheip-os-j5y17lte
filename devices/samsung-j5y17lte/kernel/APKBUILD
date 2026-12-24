@@ -1,12 +1,12 @@
 # Cheip OS: Linux 7.3 for the Galaxy J5 (2017), SM-J530F. The same source as
 # the Galaxy Tab A 10.1 port (devices/samsung-gtaxllte, same Exynos 7870), with
-# the J5's device trees: five of them, each adding one part to the one before
-# (see README.md). No overclock patches: the CPU and GPU stay at the clocks
+# the J5's device trees, each adding one part to the one before (see README.md),
+# and its own screen and charger drivers (drivers/). No overclock patches: the CPU and GPU stay at the clocks
 # the bootloader leaves, as this phone's voltages are not known yet.
 maintainer="Ellosan <Ellosan@users.noreply.github.com>"
 pkgname=linux-postmarketos-exynos7870
 pkgver=7.3.8
-pkgrel=0
+pkgrel=1
 pkgdesc="Exynos 7870 Linux 7.3 for the Galaxy J5 2017 (Cheip OS)"
 arch="aarch64"
 _carch="arm64"
@@ -40,6 +40,10 @@ _dts="
 	exynos7870-j5y17lte-3-battery.dts
 	exynos7870-j5y17lte-4-bluetooth.dts
 	exynos7870-j5y17lte-5-sensors.dts
+	exynos7870-j5y17lte-6-display.dts
+	exynos7870-j5y17lte-7-charging.dts
+	exynos7870-j5y17lte-8-camera.dts
+	exynos7870-j5y17lte-9-nfc.dts
 "
 
 # $_config is the tablet's: build.sh copies it here
@@ -47,22 +51,23 @@ source="
 	linux-exynos7870-$_commit.tar.gz::https://github.com/alessandro-fontana/linux-exynos7870/archive/$_commit.tar.gz
 	$_config
 	config-j5y17lte.fragment
+	0002-build-the-galaxy-j5-2017-drivers.patch
+	0003-media-imx258-with-a-26-MHz-clock.patch
+	0004-nfc-s3fwrn5-clock-request-of-exynos7870.patch
+	add-drivers.sh
+	panel-samsung-s6e8aa5x01-j5y17.c
+	s2mu005-safe-charger.c
 	$_dts
 "
 builddir="$srcdir/linux-exynos7870-$_commit"
 
 prepare() {
 	default_prepare
+	sh "$srcdir"/add-drivers.sh "$srcdir" .
 	cat "$srcdir/$_config" "$srcdir/config-j5y17lte.fragment" > .config
 	make ARCH="$_carch" LLVM=1 olddefconfig
 	grep '^CONFIG_' "$srcdir/config-j5y17lte.fragment" | while read -r line; do
 		grep -qxF "$line" .config || { echo "lost: $line" >&2; exit 1; }
-	done
-
-	for dts in $_dts; do
-		cp "$srcdir/$dts" arch/arm64/boot/dts/exynos/
-		echo "dtb-\$(CONFIG_ARCH_EXYNOS) += ${dts%.dts}.dtb" \
-			>> arch/arm64/boot/dts/exynos/Makefile
 	done
 }
 
@@ -96,10 +101,20 @@ package() {
 sha512sums="
 9b00ceb406671731b29a04e12c81ec6e931d5764b972b592bb4df39429369d1e02a515e7349ff6c35d9a36a849f5939b66f3f63aaf81440180adc09ec3f5d0ff  linux-exynos7870-405038d55f42f9389d614bd2060851ac3561141e.tar.gz
 db801ea7cebe85c0f7db18e049ba168a6818eb8856f8fe9b3c286c708fb412fbf1df00bcf54e92497c544ae9df5f3a209e4c02197e8793e7be70546e17d2c633  config-postmarketos-exynos7870.aarch64
-25c76437cb435bae67ba8e3aa30817ee8a84a3dc8dcb6792963edb16daee8e8c564914c47fe90f95a3dbec3951b9c62050aed9df497895436e34503da778da55  config-j5y17lte.fragment
+3e9ec446e157b5abfcdc45ae7d3a8a0db74118317f3db0660ae074e7c4de4fa02e4f42592fbd0daa6c61a6f582fdbac172123f02faf1efca6b49b0e6c0279d69  config-j5y17lte.fragment
+f76b40ffc83d3e9f3dd0768402f0026865e1abb773a4d8a801defa18c60a346fdda9331c9c95203adcb14de6b326114065cfc7cd7f8778bd0deaaf21beb5b33a  0002-build-the-galaxy-j5-2017-drivers.patch
+1576b67a9cbf9d0846e8aa15de08d65d9ef8ade34441c227964fa7216cb26328ee03edbf33186da69fdb1a1c839ee06e1a86189029be1b136a8539228f0612cc  0003-media-imx258-with-a-26-MHz-clock.patch
+f52c3d26fe285022dbc26e1363902602d506bacb1944940e170b025691b775f7e85e3d298fd52e50de29720ec5085da1691adb6fa9a78659932d65b2f873bfc8  0004-nfc-s3fwrn5-clock-request-of-exynos7870.patch
+b8d97dace41a5119bcb4eb5a5a657b95cf4d0d33aea33ec719b13cbc187673d91d4b4c0ff5cdc9385518ef10a35fd35cb066400c15a5a03b42c2c5a6647b8326  add-drivers.sh
+945702b49e2221f96ae9035ed80656870ab0ec8ee82457f08c60398d756fda06ad65b550b6907e4c92bb764d3510644b51b053fc33c4d08d3bae2cd4fc633880  panel-samsung-s6e8aa5x01-j5y17.c
+a77f43c532665bbab889fec8ad631019ec6936c639d042c75a8808c7ca2af5027758cea6452c4bd8140dd94aa31516dd10dd8e8f265f82eae48e6ac16276ff64  s2mu005-safe-charger.c
 d667a888dfc6f24b60ecb6c36cf3f02155dbb32ae9c3214207fbb11cd02d200ca5b54ef78ea6d58a83b9fe15f5a3b98eed5363be78b2f89720afbb73496261df  exynos7870-j5y17lte-1-boot.dts
 e0e664556fd53698913263b9abfd63358d1c2e3c4a747e6be377a97104232e9fcc6d860c1dba3a56479944548f771d2ae1e7167816dcc139ce906bd2b2aca0f6  exynos7870-j5y17lte-2-sdcard.dts
 85bb003de40555602c5c0b2b0766a3d24baf7747bebcc1d91c61bbbbcff2922cc333fb9e7b4cfb6dbff7cbbc9dde1ffcba0f6ad46cb1b8c20e480899d925b91f  exynos7870-j5y17lte-3-battery.dts
 273350c20c849849739a7111ff60454d4f06b968978600f31109ef46623ea71df9df720443c5946c392284424414555415b9418df0178c881b5e2f86bc408008  exynos7870-j5y17lte-4-bluetooth.dts
 426ddb0bfed8e8a010a9d7368d443314023e4425dcba18c461b5bf09d7e57891f95874826f39a122748797b592e2889c4638757a9712b841e2f3f0152e2fc0d9  exynos7870-j5y17lte-5-sensors.dts
+92b8c3a99836da6e618d00cba7df809dc87d9b8537acdf102525b27c37a39b91a7ee62de9ac1feacb99633285c6baa72ebf4a5e271103234dc8cd626858269ce  exynos7870-j5y17lte-6-display.dts
+0c17b7dd99d0008cda4e50b2f34e8e67b33cb89f952b7082f3b84422994846405cf78fcc651693528eb2873b8ac4a8743d36838be9c91d06d3e787af5a84f7c3  exynos7870-j5y17lte-7-charging.dts
+1fa0328849a3d6dde909198ba594a7483d8a3960bcb8d1a1dfa95715a7194bf8281e21206ed22cb080bb5b7f74d8309b95057e47a26cc15ec72cef75e5710f74  exynos7870-j5y17lte-8-camera.dts
+5ba64b8b975f4b29564a4f407e7b69c464fec918a05d48e37369d89b9b39a5417b950e15f7f3f615c1bca673d3b12640dc599f0d7a157b8c7e1c352fba6d46e3  exynos7870-j5y17lte-9-nfc.dts
 "

@@ -1,0 +1,64 @@
+# A quick check of the Galaxy J5's own drivers and kernel patches: compiles
+# only them and the device trees (minutes, not the hours of the full images).
+name: Galaxy J5 2017, driver check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [j5y17lte-drivers]
+    paths:
+      - .github/workflows/j5y17lte-drivers.yml
+      - devices/samsung-j5y17lte/kernel/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: j5y17lte-drivers
+  cancel-in-progress: true
+
+jobs:
+  drivers:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Tools and kernel source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bc bison clang flex \
+            libelf-dev libssl-dev lld llvm
+          commit="$(sed -n 's/^_commit="\(.*\)"/\1/p' devices/samsung-j5y17lte/kernel/APKBUILD)"
+          curl -fsSL "https://github.com/alessandro-fontana/linux-exynos7870/archive/$commit.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/linux-exynos7870-$commit" "$RUNNER_TEMP/linux"
+
+      - name: Apply the port's patches and drivers
+        run: |
+          src="$RUNNER_TEMP/src"; mkdir "$src"
+          cp devices/samsung-j5y17lte/kernel/{*.dts,*.patch,*.fragment,add-drivers.sh,drivers/*.c} "$src/"
+          cd "$RUNNER_TEMP/linux"
+          for p in "$src"/000[2-9]-*.patch; do patch -p1 -F0 < "$p"; done
+          sh "$src/add-drivers.sh" "$src" .
+          cat "$GITHUB_WORKSPACE/devices/samsung-gtaxllte/kernel/config-postmarketos-exynos7870.aarch64" \
+            "$src/config-j5y17lte.fragment" > .config
+          make ARCH=arm64 LLVM=1 olddefconfig
+          grep '^CONFIG_' "$src/config-j5y17lte.fragment" | while read -r line; do
+            grep -qxF "$line" .config || { echo "lost: $line"; exit 1; }
+          done
+
+      - name: Compile the drivers and device trees
+        run: |
+          cd "$RUNNER_TEMP/linux"
+          make -j"$(nproc)" ARCH=arm64 LLVM=1 modules_prepare
+          make -j"$(nproc)" -k ARCH=arm64 LLVM=1 W=1 KCFLAGS=-Werror \
+            drivers/gpu/drm/panel/panel-samsung-s6e8aa5x01-j5y17.o \
+            drivers/power/supply/s2mu005-safe-charger.o \
+            drivers/mfd/sec-common.o \
+            drivers/media/i2c/imx258.o \
+            drivers/media/platform/samsung/exynos7870-csis/ \
+            drivers/nfc/s3fwrn5/
+          make -j"$(nproc)" ARCH=arm64 LLVM=1 \
+            $(cd arch/arm64/boot/dts && ls exynos/exynos7870-j5y17lte-*.dts | sed 's/dts$/dtb/')

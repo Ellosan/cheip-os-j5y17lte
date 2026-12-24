@@ -1,0 +1,248 @@
+#!/usr/bin/python3
+"""Charging with the phone off (SM-J530F). From the Galaxy Tab A 10.1 port.
+
+Plugged in while off, the Samsung bootloader starts the kernel in its
+charge mode (androidboot.mode=charger in the device tree's bootargs). From
+the boot runlevel, this shows the battery on the screen and nothing else
+starts:
+
+  - the screen goes dark after 8 s; a short press of power shows it again
+  - power held 1.5 s: the phone starts (a reboot: the bootloader starts the
+    system normally after a reset)
+  - the charger pulled out: the phone turns off
+
+Never in a normal start: without the bootloader's charge mode it exits. The
+same without the charger driver (the first test images): nothing would say
+whether the cable is in, so Cheip OS starts in full.
+--test PATH draws one picture into PATH (raw BGRA 720x1280) and exits.
+"""
+import mmap
+import os
+import select
+import struct
+import subprocess
+import sys
+import time
+
+BOOTARGS = "/proc/device-tree/chosen/bootargs"
+PS = "/sys/class/power_supply"
+BL = "/sys/class/backlight"
+W, H = 720, 1280
+CHARGER = PS + "/s2mu005-charger/online"
+KEY_POWER = 116
+
+
+def charger_mode():
+    try:
+        return b"androidboot.mode=charger" in open(BOOTARGS, "rb").read()
+    except OSError:
+        return False
+
+
+def read(path, default=""):
+    try:
+        return open(path).read().strip()
+    except OSError:
+        return default
+
+
+def write(path, val):
+    try:
+        with open(path, "w") as f:
+            f.write(val)
+    except OSError:
+        pass
+
+
+def battery():
+    cap, online, full = 0, False, False
+    for d in sorted(os.listdir(PS)) if os.path.isdir(PS) else []:
+        p = os.path.join(PS, d)
+        t = read(p + "/type")
+        if t == "Battery":
+            cap = int(read(p + "/capacity", "0") or 0)
+            full = read(p + "/status") == "Full"
+        elif t in ("USB", "Mains") and read(p + "/online") == "1":
+            online = True
+    return max(0, min(cap, 100)), online, full or cap >= 100
+
+
+class Canvas:
+    def __init__(self, buf, stride):
+        self.buf, self.stride = buf, stride
+
+    def rect(self, x, y, w, h, bgra):
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(W, x + w), min(H, y + h)
+        if x1 <= x0 or y1 <= y0:
+            return
+        row = bytes(bgra) * (x1 - x0)
+        for yy in range(y0, y1):
+            o = yy * self.stride + x0 * 4
+            self.buf[o:o + len(row)] = row
+
+
+# seven segments: a b c d e f g
+SEG = {
+    "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
+    "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg",
+}
+
+
+def digit(c, ch, x, y, s, col):
+    t = s // 5          # stroke
+    w, h = s, 2 * s
+    segs = {
+        "a": (x + t, y, w - 2 * t, t), "d": (x + t, y + h - t, w - 2 * t, t),
+        "g": (x + t, y + h // 2 - t // 2, w - 2 * t, t),
+        "f": (x, y + t, t, h // 2 - t), "b": (x + w - t, y + t, t, h // 2 - t),
+        "e": (x, y + h // 2, t, h // 2 - t), "c": (x + w - t, y + h // 2, t, h // 2 - t),
+    }
+    for k in SEG[ch]:
+        c.rect(*segs[k], col)
+
+
+def percent_sign(c, x, y, s, col):
+    t = s // 5
+    c.rect(x, y, t * 2, t * 2, col)
+    c.rect(x + s - 2 * t, y + 2 * s - 2 * t, t * 2, t * 2, col)
+    steps = 12
+    for i in range(steps):    # the slash, as small blocks
+        c.rect(x + s - t - i * (s - t) // steps, y + i * 2 * s // steps, t, 2 * s // steps + 1, col)
+
+
+def draw(c, cap, full):
+    black, white, grey = (0, 0, 0, 255), (235, 235, 235, 255), (70, 70, 70, 255)
+    green = (90, 200, 70, 255)          # BGRA
+    orange = (0, 150, 245, 255)
+    red = (50, 50, 225, 255)
+    c.rect(0, 0, W, H, black)
+    # the battery, upright: body and cap
+    bw, bh = 252, 456
+    bx, by = (W - bw) // 2, 280
+    t = 10
+    c.rect(bx + bw // 2 - 48, by - 30, 96, 30, white)
+    c.rect(bx, by, bw, t, white)
+    c.rect(bx, by + bh - t, bw, t, white)
+    c.rect(bx, by, t, bh, white)
+    c.rect(bx + bw - t, by, t, bh, white)
+    inner = bh - 2 * t - 16
+    lvl = inner * cap // 100
+    col = green if cap >= 20 or full else (orange if cap >= 10 else red)
+    c.rect(bx + t + 8, by + bh - t - 8 - lvl, bw - 2 * t - 16, lvl, col)
+    if lvl < inner:
+        c.rect(bx + t + 8, by + t + 8, bw - 2 * t - 16, inner - lvl, grey if lvl == 0 else black)
+    # the level, big digits
+    s = 66
+    txt = str(cap)
+    gap = s // 3
+    total = len(txt) * (s + gap) + s
+    x = (W - total) // 2
+    y = by + bh + 80
+    for ch in txt:
+        digit(c, ch, x, y, s, white)
+        x += s + gap
+    percent_sign(c, x, y, s, white)
+
+
+def blank(on):
+    for d in os.listdir(BL) if os.path.isdir(BL) else []:
+        write(os.path.join(BL, d, "bl_power"), "0" if on else "4")
+
+
+def power_keys():
+    fds = []
+    for n in sorted(os.listdir("/dev/input")):
+        if not n.startswith("event"):
+            continue
+        try:
+            name = read(f"/sys/class/input/{n}/device/name")
+            if "key" in name.lower():
+                fds.append(os.open("/dev/input/" + n, os.O_RDONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+    return fds
+
+
+def leave(cmd):
+    blank(True)
+    os.sync()
+    subprocess.run([cmd, "-f"])
+    time.sleep(10)
+
+
+def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--test":
+        buf = bytearray(W * H * 4)
+        cap = int(os.environ.get("CAP", "57"))
+        draw(Canvas(buf, W * 4), cap, cap >= 100)
+        open(sys.argv[2], "wb").write(buf)
+        return 0
+    if not charger_mode():
+        return 0
+    # the display drivers are modules: wait for the framebuffer
+    for _ in range(60):
+        if os.path.exists("/dev/fb0") and os.path.exists(CHARGER) and battery()[0] > 0:
+            break
+        time.sleep(0.5)
+    if not os.path.exists(CHARGER):
+        return 0
+    write("/proc/sys/kernel/printk", "1")
+    # cool and frugal while it charges
+    for p in os.listdir("/sys/devices/system/cpu/cpufreq") if os.path.isdir("/sys/devices/system/cpu/cpufreq") else []:
+        write(f"/sys/devices/system/cpu/cpufreq/{p}/scaling_governor", "powersave")
+    # the text console stops drawing on the framebuffer
+    for v in os.listdir("/sys/class/vtconsole") if os.path.isdir("/sys/class/vtconsole") else []:
+        if "frame buffer" in read(f"/sys/class/vtconsole/{v}/name"):
+            write(f"/sys/class/vtconsole/{v}/bind", "0")
+    fb = None
+    try:
+        stride = int(read("/sys/class/graphics/fb0/stride", str(W * 4)) or W * 4)
+        fd = os.open("/dev/fb0", os.O_RDWR)
+        fb = mmap.mmap(fd, stride * H, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE)
+    except (OSError, ValueError):
+        stride = W * 4
+    keys = power_keys()
+    shown_until = time.monotonic() + 8
+    blank(True)
+    pressed_at = None
+    unplugged_at = None
+    last = None
+    while True:
+        cap, online, full = battery()
+        now = time.monotonic()
+        if not online:
+            unplugged_at = unplugged_at or now
+            if now - unplugged_at > 3:
+                leave("poweroff")
+        else:
+            unplugged_at = None
+        on = now < shown_until
+        if fb is not None and on and last != (cap, full):
+            draw(Canvas(fb, stride), cap, full)
+            last = (cap, full)
+        if not on and last is not None:
+            blank(False)
+            last = None
+        r, _, _ = select.select(keys, [], [], 0.5 if pressed_at else 2)
+        for fd in r:
+            try:
+                data = os.read(fd, 24 * 32)
+            except OSError:
+                continue
+            for i in range(0, len(data) - 23, 24):
+                _, _, typ, code, val = struct.unpack("llHHi", data[i:i + 24])
+                if typ == 1 and code == KEY_POWER:
+                    if val == 1:
+                        pressed_at = time.monotonic()
+                        blank(True)
+                        shown_until = time.monotonic() + 8
+                        last = None
+                    elif val == 0:
+                        pressed_at = None
+        if pressed_at and time.monotonic() - pressed_at >= 1.5:
+            leave("reboot")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

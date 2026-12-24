@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# Charging with the phone off: the bootloader's charge mode shows only the
+# battery (j5-offcharge) and the rest of the system never starts. In a
+# normal start it returns at once.
+
+description="Charge screen when the phone is plugged in while off"
+
+depend() {
+	need localmount
+	after udev-settle modules
+}
+
+start() {
+	grep -qa "androidboot.mode=charger" /proc/device-tree/chosen/bootargs 2>/dev/null || return 0
+	ebegin "Charging with the phone off"
+	# returns only without a charger driver: power held starts the phone, unplugging turns it off
+	/usr/libexec/j5-offcharge
+	eend 0
+}

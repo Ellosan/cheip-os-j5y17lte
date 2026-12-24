@@ -1,0 +1,263 @@
+From: Ellosan <Ellosan@users.noreply.github.com>
+Subject: [PATCH] media: imx258: 26 MHz clock and reset line; exynos7870-csis: settle time by link rate
+
+The Galaxy J5 (2017) feeds its IMX258 with 26 MHz and drives its reset pin.
+At 1280 Mbps per lane the receiver needs a longer settle time.
+
+---
+diff --git a/drivers/media/i2c/imx258.c b/drivers/media/i2c/imx258.c
+index bc9ee44..5c3361b 100644
+--- a/drivers/media/i2c/imx258.c
++++ b/drivers/media/i2c/imx258.c
+@@ -4,6 +4,7 @@
+ #include <linux/acpi.h>
+ #include <linux/clk.h>
+ #include <linux/delay.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/module.h>
+ #include <linux/pm_runtime.h>
+@@ -315,6 +316,78 @@ static const struct cci_reg_sequence mipi_642mbps_24mhz_4l[] = {
+ 	{ IMX258_REG_REQ_LINK_BIT_RATE_MBPS_L, 0 },
+ };
+ 
++/*
++ * 26 MHz: 26 / 4 * 197 = 1280.5 Mbps and 26 / 4 * 99 = 643.5 Mbps per lane. The
++ * output PLL has the same factor, for the same rate whichever PLL is in use.
++ */
++static const struct cci_reg_sequence mipi_1280mbps_26mhz_2l[] = {
++	{ IMX258_REG_EXCK_FREQ, 0x1A00 },
++	{ IMX258_REG_IVTPXCK_DIV, 10 },
++	{ IMX258_REG_IVTSYCK_DIV, 2 },
++	{ IMX258_REG_PREPLLCK_VT_DIV, 4 },
++	{ IMX258_REG_PLL_IVT_MPY, 197 },
++	{ IMX258_REG_IOPPXCK_DIV, 10 },
++	{ IMX258_REG_IOPSYCK_DIV, 1 },
++	{ IMX258_REG_PREPLLCK_OP_DIV, 2 },
++	{ IMX258_REG_PLL_IOP_MPY, 197 },
++	{ IMX258_REG_PLL_MULT_DRIV, 0 },
++
++	{ IMX258_REG_CSI_LANE_MODE, 1 },
++	{ IMX258_REG_REQ_LINK_BIT_RATE_MBPS_H, 2561 },
++	{ IMX258_REG_REQ_LINK_BIT_RATE_MBPS_L, 0 },
++};
++
++static const struct cci_reg_sequence mipi_1280mbps_26mhz_4l[] = {
++	{ IMX258_REG_EXCK_FREQ, 0x1A00 },
++	{ IMX258_REG_IVTPXCK_DIV, 5 },
++	{ IMX258_REG_IVTSYCK_DIV, 2 },
++	{ IMX258_REG_PREPLLCK_VT_DIV, 4 },
++	{ IMX258_REG_PLL_IVT_MPY, 197 },
++	{ IMX258_REG_IOPPXCK_DIV, 10 },
++	{ IMX258_REG_IOPSYCK_DIV, 1 },
++	{ IMX258_REG_PREPLLCK_OP_DIV, 2 },
++	{ IMX258_REG_PLL_IOP_MPY, 197 },
++	{ IMX258_REG_PLL_MULT_DRIV, 0 },
++
++	{ IMX258_REG_CSI_LANE_MODE, 3 },
++	{ IMX258_REG_REQ_LINK_BIT_RATE_MBPS_H, 5122 },
++	{ IMX258_REG_REQ_LINK_BIT_RATE_MBPS_L, 0 },
++};
++
++static const struct cci_reg_sequence mipi_643mbps_26mhz_2l[] = {
++	{ IMX258_REG_EXCK_FREQ, 0x1A00 },
++	{ IMX258_REG_IVTPXCK_DIV, 5 },
++	{ IMX258_REG_IVTSYCK_DIV, 2 },
++	{ IMX258_REG_PREPLLCK_VT_DIV, 4 },
++	{ IMX258_REG_PLL_IVT_MPY, 99 },
++	{ IMX258_REG_IOPPXCK_DIV, 10 },
++	{ IMX258_REG_IOPSYCK_DIV, 1 },
++	{ IMX258_REG_PREPLLCK_OP_DIV, 2 },
++	{ IMX258_REG_PLL_IOP_MPY, 99 },
++	{ IMX258_REG_PLL_MULT_DRIV, 0 },
++
++	{ IMX258_REG_CSI_LANE_MODE, 1 },
++	{ IMX258_REG_REQ_LINK_BIT_RATE_MBPS_H, 1287 },
++	{ IMX258_REG_REQ_LINK_BIT_RATE_MBPS_L, 0 },
++};
++
++static const struct cci_reg_sequence mipi_643mbps_26mhz_4l[] = {
++	{ IMX258_REG_EXCK_FREQ, 0x1A00 },
++	{ IMX258_REG_IVTPXCK_DIV, 5 },
++	{ IMX258_REG_IVTSYCK_DIV, 2 },
++	{ IMX258_REG_PREPLLCK_VT_DIV, 4 },
++	{ IMX258_REG_PLL_IVT_MPY, 99 },
++	{ IMX258_REG_IOPPXCK_DIV, 10 },
++	{ IMX258_REG_IOPSYCK_DIV, 1 },
++	{ IMX258_REG_PREPLLCK_OP_DIV, 2 },
++	{ IMX258_REG_PLL_IOP_MPY, 99 },
++	{ IMX258_REG_PLL_MULT_DRIV, 0 },
++
++	{ IMX258_REG_CSI_LANE_MODE, 3 },
++	{ IMX258_REG_REQ_LINK_BIT_RATE_MBPS_H, 2574 },
++	{ IMX258_REG_REQ_LINK_BIT_RATE_MBPS_L, 0 },
++};
++
+ static const struct cci_reg_sequence mode_common_regs[] = {
+ 	{ CCI_REG8(0x3051), 0x00 },
+ 	{ CCI_REG8(0x6B11), 0xCF },
+@@ -529,6 +602,11 @@ static const s64 link_freq_menu_items_24[] = {
+ 	321000000ULL,
+ };
+ 
++static const s64 link_freq_menu_items_26[] = {
++	640250000ULL,
++	321750000ULL,
++};
++
+ #define REGS(_list) { .num_of_regs = ARRAY_SIZE(_list), .regs = _list, }
+ 
+ /* Link frequency configs */
+@@ -590,6 +668,35 @@ static const struct imx258_link_freq_config link_freq_configs_24[] = {
+ 	},
+ };
+ 
++static const struct imx258_link_freq_config link_freq_configs_26[] = {
++	[IMX258_LINK_FREQ_1267MBPS] = {
++		.pixels_per_line = IMX258_PPL_DEFAULT,
++		.link_cfg = {
++			[IMX258_2_LANE_MODE] = {
++				.lf_to_pix_rate_factor = 2,
++				.reg_list = REGS(mipi_1280mbps_26mhz_2l),
++			},
++			[IMX258_4_LANE_MODE] = {
++				.lf_to_pix_rate_factor = 4,
++				.reg_list = REGS(mipi_1280mbps_26mhz_4l),
++			},
++		}
++	},
++	[IMX258_LINK_FREQ_640MBPS] = {
++		.pixels_per_line = IMX258_PPL_DEFAULT,
++		.link_cfg = {
++			[IMX258_2_LANE_MODE] = {
++				.lf_to_pix_rate_factor = 2 * 2,
++				.reg_list = REGS(mipi_643mbps_26mhz_2l),
++			},
++			[IMX258_4_LANE_MODE] = {
++				.lf_to_pix_rate_factor = 4,
++				.reg_list = REGS(mipi_643mbps_26mhz_4l),
++			},
++		}
++	},
++};
++
+ /* Mode configs */
+ static const struct imx258_mode supported_modes[] = {
+ 	{
+@@ -680,6 +787,7 @@ struct imx258 {
+ 	struct mutex mutex;
+ 
+ 	struct clk *clk;
++	struct gpio_desc *reset_gpio;
+ 	struct regulator_bulk_data supplies[IMX258_NUM_SUPPLIES];
+ };
+ 
+@@ -1128,9 +1236,16 @@ static int imx258_power_on(struct device *dev)
+ 	if (ret) {
+ 		dev_err(dev, "failed to enable clock\n");
+ 		regulator_bulk_disable(IMX258_NUM_SUPPLIES, imx258->supplies);
++		return ret;
+ 	}
+ 
+-	return ret;
++	if (imx258->reset_gpio) {
++		usleep_range(1000, 2000);
++		gpiod_set_value_cansleep(imx258->reset_gpio, 0);
++		usleep_range(8000, 10000);
++	}
++
++	return 0;
+ }
+ 
+ static int imx258_power_off(struct device *dev)
+@@ -1138,6 +1253,7 @@ static int imx258_power_off(struct device *dev)
+ 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
+ 	struct imx258 *imx258 = to_imx258(sd);
+ 
++	gpiod_set_value_cansleep(imx258->reset_gpio, 1);
+ 	clk_disable_unprepare(imx258->clk);
+ 	regulator_bulk_disable(IMX258_NUM_SUPPLIES, imx258->supplies);
+ 
+@@ -1393,6 +1509,12 @@ static int imx258_probe(struct i2c_client *client)
+ 		return dev_err_probe(imx258->dev, PTR_ERR(imx258->clk),
+ 				     "error getting clock\n");
+ 
++	imx258->reset_gpio = devm_gpiod_get_optional(imx258->dev, "reset",
++						     GPIOD_OUT_HIGH);
++	if (IS_ERR(imx258->reset_gpio))
++		return dev_err_probe(imx258->dev, PTR_ERR(imx258->reset_gpio),
++				     "failed to get reset gpio\n");
++
+ 	val = clk_get_rate(imx258->clk);
+ 
+ 	switch (val) {
+@@ -1404,6 +1526,10 @@ static int imx258_probe(struct i2c_client *client)
+ 		imx258->link_freq_configs = link_freq_configs_24;
+ 		imx258->link_freq_menu_items = link_freq_menu_items_24;
+ 		break;
++	case 26000000:
++		imx258->link_freq_configs = link_freq_configs_26;
++		imx258->link_freq_menu_items = link_freq_menu_items_26;
++		break;
+ 	default:
+ 		dev_err(imx258->dev, "input clock frequency of %u not supported\n",
+ 			val);
+diff --git a/drivers/media/platform/samsung/exynos7870-csis/exynos7870-csis.c b/drivers/media/platform/samsung/exynos7870-csis/exynos7870-csis.c
+index fcc21d9..2ff9d1a 100644
+--- a/drivers/media/platform/samsung/exynos7870-csis/exynos7870-csis.c
++++ b/drivers/media/platform/samsung/exynos7870-csis/exynos7870-csis.c
+@@ -101,8 +101,12 @@
+ #define CSIS_MIN_SIZE			16
+ #define CSIS_MAX_SIZE			8192
+ 
+-/* D-PHY HS settle count, the vendor value */
++/*
++ * D-PHY HS settle count. The vendor's values follow the lane rate: 15 at
++ * 689 Mbps (S5K4H5YC), 28 at 1280 Mbps (IMX258).
++ */
+ #define CSIS_HS_SETTLE			15
++#define CSIS_HS_SETTLE_MBPS		689
+ 
+ struct csis_format {
+ 	u32 fourcc;
+@@ -310,8 +314,22 @@ static irqreturn_t csis_irq(int irq, void *data)
+ 
+ /* ------------------------------------------------------------ hardware */
+ 
++static unsigned int csis_hs_settle(struct csis *csis)
++{
++	s64 freq = v4l2_get_link_freq(&csis->sensor->entity.pads[csis->sensor_pad],
++				      0, 0);
++
++	if (freq <= 0)
++		return CSIS_HS_SETTLE;
++
++	return clamp(DIV_ROUND_CLOSEST((unsigned int)div_s64(freq, 500000) *
++				       CSIS_HS_SETTLE, CSIS_HS_SETTLE_MBPS),
++		     1U, 255U);
++}
++
+ static int csis_hw_start(struct csis *csis)
+ {
++	unsigned int settle = csis_hs_settle(csis);
+ 	unsigned int i;
+ 	u32 val;
+ 
+@@ -332,7 +350,7 @@ static int csis_hw_start(struct csis *csis)
+ 
+ 	csis_update(csis, CSIS_DPHY_CMN_CTRL,
+ 		    CSIS_DPHY_HSSETTLE | CSIS_DPHY_ENABLE_DAT,
+-		    FIELD_PREP(CSIS_DPHY_HSSETTLE, CSIS_HS_SETTLE) |
++		    FIELD_PREP(CSIS_DPHY_HSSETTLE, settle) |
+ 		    FIELD_PREP(CSIS_DPHY_ENABLE_DAT, (1 << csis->lanes) - 1));
+ 
+ 	csis_update(csis, CSIS_CMN_CTRL,
+@@ -371,7 +389,7 @@ static int csis_hw_start(struct csis *csis)
+ 		    CSIS_CMN_CTRL_CSI_EN);
+ 
+ 	dev_dbg(csis->dev, "csis%u started: version %08x, %u lanes, settle %u\n",
+-		csis->id, csis_read(csis, CSIS_VERSION), csis->lanes, CSIS_HS_SETTLE);
++		csis->id, csis_read(csis, CSIS_VERSION), csis->lanes, settle);
+ 
+ 	return 0;
+ }
