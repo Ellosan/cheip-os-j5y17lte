@@ -1,0 +1,75 @@
+From: Ellosan <Ellosan@users.noreply.github.com>
+Subject: [PATCH] ASoC: build the Galaxy J5 (2017) sound drivers
+
+The sources are next to this patch, in drivers/.
+
+---
+diff --git a/sound/soc/codecs/Kconfig b/sound/soc/codecs/Kconfig
+--- a/sound/soc/codecs/Kconfig
++++ b/sound/soc/codecs/Kconfig
+@@ -1178,6 +1178,13 @@
+ 	tristate
+ 	depends on TTY
+ 
++config SND_SOC_COD3026X
++	tristate "Samsung COD3026X CODEC"
++	depends on I2C
++	help
++	  Enable support for the Samsung COD3026X codec of Exynos 7870 phones
++	  such as the Galaxy J5 (2017).
++
+ config SND_SOC_CX2072X
+ 	tristate "Conexant CX2072X CODEC"
+ 	depends on I2C
+diff --git a/sound/soc/codecs/Makefile b/sound/soc/codecs/Makefile
+--- a/sound/soc/codecs/Makefile
++++ b/sound/soc/codecs/Makefile
+@@ -61,6 +61,7 @@
+ snd-soc-chv3-codec-y := chv3-codec.o
+ snd-soc-cpcap-y := cpcap.o
+ snd-soc-cq93vc-y := cq93vc.o
++snd-soc-cod3026x-y := cod3026x.o
+ snd-soc-cros-ec-codec-y := cros_ec_codec.o
+ snd-soc-cs-amp-lib-y := cs-amp-lib.o
+ snd-soc-cs-amp-lib-test-y := cs-amp-lib-test.o
+@@ -505,6 +506,7 @@
+ obj-$(CONFIG_SND_SOC_CHV3_CODEC) += snd-soc-chv3-codec.o
+ obj-$(CONFIG_SND_SOC_CQ0093VC) += snd-soc-cq93vc.o
+ obj-$(CONFIG_SND_SOC_CPCAP)	+= snd-soc-cpcap.o
++obj-$(CONFIG_SND_SOC_COD3026X)	+= snd-soc-cod3026x.o
+ obj-$(CONFIG_SND_SOC_CROS_EC_CODEC)	+= snd-soc-cros-ec-codec.o
+ obj-$(CONFIG_SND_SOC_CS_AMP_LIB)	+= snd-soc-cs-amp-lib.o
+ obj-$(CONFIG_SND_SOC_CS_AMP_LIB_TEST)	+= snd-soc-cs-amp-lib-test.o
+diff --git a/sound/soc/samsung/Kconfig b/sound/soc/samsung/Kconfig
+--- a/sound/soc/samsung/Kconfig
++++ b/sound/soc/samsung/Kconfig
+@@ -30,6 +30,13 @@
+ 	select SND_SAMSUNG_I2S
+ 	select SND_SOC_SAMSUNG_S1402X
+ 	select SND_SOC_RT5659
++
++config SND_SOC_SAMSUNG_J5Y17_COD3026X
++	tristate "Audio support for the Galaxy J5 (2017) with COD3026X"
++	depends on I2C
++	select SND_SAMSUNG_I2S
++	select SND_SOC_SAMSUNG_S1402X
++	select SND_SOC_COD3026X
+ 
+ config SND_SOC_SAMSUNG_SMDK_WM8994
+ 	tristate "SoC I2S Audio support for WM8994 on SMDK"
+diff --git a/sound/soc/samsung/Makefile b/sound/soc/samsung/Makefile
+--- a/sound/soc/samsung/Makefile
++++ b/sound/soc/samsung/Makefile
+@@ -30,6 +30,7 @@
+ snd-soc-aries-wm8994-y := aries_wm8994.o
+ snd-soc-midas-wm1811-y := midas_wm1811.o
+ snd-soc-gtaxl-rt5659-y := gtaxl_rt5659.o
++snd-soc-j5y17-cod3026x-y := j5y17_cod3026x.o
+ 
+ obj-$(CONFIG_SND_SOC_SAMSUNG_SMDK_WM8994) += snd-soc-smdk-wm8994.o
+ obj-$(CONFIG_SND_SOC_SNOW) += snd-soc-snow.o
+@@ -46,3 +47,4 @@
+ obj-$(CONFIG_SND_SOC_SAMSUNG_ARIES_WM8994) += snd-soc-aries-wm8994.o
+ obj-$(CONFIG_SND_SOC_SAMSUNG_MIDAS_WM1811) += snd-soc-midas-wm1811.o
+ obj-$(CONFIG_SND_SOC_SAMSUNG_GTAXL_RT5659) += snd-soc-gtaxl-rt5659.o
++obj-$(CONFIG_SND_SOC_SAMSUNG_J5Y17_COD3026X) += snd-soc-j5y17-cod3026x.o

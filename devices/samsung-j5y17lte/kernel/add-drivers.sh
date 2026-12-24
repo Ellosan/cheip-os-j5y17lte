@@ -9,6 +9,8 @@ src="$1"; tree="$2"
 
 cp "$src/panel-samsung-s6e8aa5x01-j5y17.c" "$tree/drivers/gpu/drm/panel/"
 cp "$src/s2mu005-safe-charger.c" "$tree/drivers/power/supply/"
+cp "$src/cod3026x.c" "$tree/sound/soc/codecs/"
+cp "$src/j5y17_cod3026x.c" "$tree/sound/soc/samsung/"
 
 for dts in "$src"/exynos7870-j5y17lte-*.dts; do
 	name="$(basename "$dts" .dts)"

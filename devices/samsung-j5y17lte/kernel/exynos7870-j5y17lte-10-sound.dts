@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J5 (2017) for Cheip OS. Step 10: sound in the earpiece, headphones
+ * and microphones.
+ *
+ * The SoC's side as on the Galaxy Tab A 10.1 (exynos7870-gtaxlwifi.dts); the
+ * codec, its pins and its interrupt from Samsung's device tree. The
+ * loudspeaker is on an amplifier of its own that Samsung's kernel source does
+ * not name; its I2C bus is on, so that the chip can be looked up.
+ */
+
+#include "exynos7870-j5y17lte-9-nfc.dts"
+
+&soc {
+	lpass: audio-subsystem@148f1000 {
+		compatible = "samsung,exynos7870-lpass";
+		reg = <0x148f1000 0x4>;
+
+		clocks = <&cmu_dispaud CLK_GOUT_DISPAUD_APB_AUD>,
+			 <&cmu_dispaud CLK_FOUT_DISPAUD_AUD_PLL>,
+			 <&cmu_dispaud CLK_DOUT_DISPAUD_MI2S>;
+		clock-names = "apb_aud", "fout_aud_pll", "dout_mi2s";
+
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		adma: dma-controller@14890000 {
+			compatible = "arm,pl330", "arm,primecell";
+			reg = <0x14890000 0x1000>;
+			interrupts = <GIC_SPI 73 IRQ_TYPE_LEVEL_HIGH>;
+
+			clocks = <&cmu_dispaud CLK_GOUT_DISPAUD_BUS>;
+			clock-names = "apb_pclk";
+
+			#dma-cells = <1>;
+			arm,primecell-periphid = <0x341330>;
+		};
+
+		i2s0: i2s@148a0000 {
+			compatible = "samsung,exynos7-i2s1";
+			reg = <0x148a0000 0x100>;
+			interrupts = <GIC_SPI 69 IRQ_TYPE_LEVEL_HIGH>;
+
+			dmas = <&adma 0>, <&adma 2>;
+			dma-names = "tx", "rx";
+
+			clocks = <&cmu_dispaud CLK_GOUT_DISPAUD_APB_AUD>,
+				 <&cmu_dispaud CLK_GOUT_DISPAUD_APB_AUD>,
+				 <&cmu_dispaud CLK_GOUT_DISPAUD_MI2S_AUD_I2SCODCLKI>;
+			clock-names = "iis", "i2s_opclk0", "i2s_opclk1";
+
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2s_codec_bus>;
+
+			/* MI2S clock at 2048 x 48 kHz */
+			assigned-clocks = <&cmu_dispaud CLK_DOUT_DISPAUD_MI2S>;
+			assigned-clock-rates = <98304019>;
+
+			#sound-dai-cells = <1>;
+		};
+
+		audmixer: audio-mixer@14880000 {
+			compatible = "samsung,s1402x";
+			reg = <0x14880000 0x200>;
+
+			clocks = <&cmu_dispaud CLK_DOUT_DISPAUD_MIXER>,
+				 <&cmu_dispaud CLK_GOUT_DISPAUD_MIXER_AUD_SYSCLK>;
+			clock-names = "audmixer_dout", "audmixer_aclk";
+
+			#sound-dai-cells = <1>;
+		};
+	};
+};
+
+&pinctrl_dispaud {
+	/* The codec's bus with its master clock */
+	i2s_codec_bus: i2s-codec-bus-pins {
+		samsung,pins = "gpz1-0", "gpz1-1", "gpz1-2", "gpz1-3", "gpz1-4";
+		samsung,pin-function = <2>;
+		samsung,pin-pud = <3>;
+		samsung,pin-drv = <5>;
+	};
+};
+
+&pinctrl_alive {
+	codec_irq: codec-irq-pins {
+		samsung,pins = "gpa0-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <3>;
+	};
+};
+
+&hsi2c0 {
+	audio_codec: audio-codec@4 {
+		compatible = "samsung,cod3026x";
+		reg = <0x04>;
+
+		interrupt-parent = <&gpa0>;
+		interrupts = <4 IRQ_TYPE_LEVEL_LOW>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&codec_irq>;
+
+		vdd-supply = <&vdd_ldo25>;
+	};
+};
+
+/* The loudspeaker's amplifier */
+&i2c3 {
+	samsung,i2c-sda-delay = <100>;
+	samsung,i2c-max-bus-freq = <400000>;
+
+	status = "okay";
+};
+
+/ {
+	sound {
+		compatible = "samsung,j5y17lte-sound";
+
+		i2s-controller = <&i2s0>;
+		audio-mixer = <&audmixer>;
+		audio-codec = <&audio_codec>;
+	};
+};

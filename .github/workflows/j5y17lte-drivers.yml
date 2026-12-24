@@ -59,6 +59,8 @@ jobs:
             drivers/mfd/sec-common.o \
             drivers/media/i2c/imx258.o \
             drivers/media/platform/samsung/exynos7870-csis/ \
-            drivers/nfc/s3fwrn5/
+            drivers/nfc/s3fwrn5/ \
+            sound/soc/codecs/cod3026x.o \
+            sound/soc/samsung/j5y17_cod3026x.o
           make -j"$(nproc)" ARCH=arm64 LLVM=1 \
             $(cd arch/arm64/boot/dts && ls exynos/exynos7870-j5y17lte-*.dts | sed 's/dts$/dtb/')
