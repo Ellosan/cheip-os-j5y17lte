@@ -9,7 +9,7 @@ ModemManager talks MBIM to the driver's port, this program translates it into
 the messages the modem knows. The modem's settings are a copy, made once from
 the phone's own EFS partition, which is only read.
 """
-import argparse, errno, os, select, signal, struct, subprocess, sys, time, uuid
+import argparse, collections, errno, json, os, select, signal, struct, subprocess, sys, time, uuid
 import xml.etree.ElementTree as xml
 
 RADIO = "/dev/disk/by-partlabel/RADIO"
@@ -17,10 +17,15 @@ EFS = "/dev/disk/by-partlabel/EFS"
 STATE = "/var/lib/j5-modem"
 NV = STATE + "/nv_data.bin"
 NV_SIZE = 0x100000
+SMS_STORE = STATE + "/sms.json"
+SMS_MOST = 500
 UNFINISHED = STATE + "/unfinished-starts"
 FINAL = 78
 ANSWER_TIME = 40
 STEADY_TIME = 15
+PIN_TIME = 20
+CALL_TIME = 60
+SMS_TIME = 25
 RUN = "/run/j5-modem"
 RESERVED = "/proc/device-tree/reserved-memory/modem@b0000000"
 SHARE = "/sys/module/i2c_exynos5/parameters/modem_shares_bus"
@@ -31,15 +36,19 @@ PROVIDERS = "/usr/share/mobile-broadband-provider-info/serviceproviders.xml"
 EXEC, GET, SET = 1, 2, 3
 RESP, NOTI = 2, 3
 CID, IPV4, PAP = 1, 2, 1
+IPV4V6 = 3
 
 BASIC = uuid.UUID("a289cc33-bcbb-8b4f-b6b0-133ec2aae6df").bytes
+SMS = uuid.UUID("533fbeeb-14fe-4467-9f90-33a223e56c3f").bytes
 INTERNET = uuid.UUID("7e5e2a7e-4e6f-7272-736b-656e7e5e2a7e").bytes
 (CAPS, READY, RADIO_STATE, PIN, PIN_LIST, HOME) = range(1, 7)
 (REGISTER, PACKET, SIGNAL, CONNECT) = range(9, 13)
 IPCONF, SERVICES, SUBSCRIBE = 15, 16, 19
 CIDS = (CAPS, READY, RADIO_STATE, PIN, PIN_LIST, HOME, REGISTER, PACKET, SIGNAL,
         CONNECT, IPCONF, SERVICES, SUBSCRIBE)
-OK, FAILURE, UNSUPPORTED, BAD = 0, 2, 9, 21
+SMS_CONFIG, SMS_READ, SMS_SEND, SMS_DELETE, SMS_STATUS = SMS_CIDS = range(1, 6)
+OK, FAILURE, PIN_REQUIRED, UNSUPPORTED, BAD = 0, 2, 5, 9, 21
+SMS_FULL, SMS_DAMAGED = 0x8080, 0x8061
 LTE, ALL = 0x20, 0x3f
 CLASS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 4, 0x21: LTE, 0x22: LTE}
 CLASS.update({n: 0x18 for n in range(0x14, 0x19)})
@@ -92,6 +101,22 @@ def operator_name(plmn):
         pass
     return plmn
 
+def home_code(imsi):
+    """The SIM's own carrier. Its number has five digits or, as in America, six:
+    only the list of carriers can tell."""
+    try:
+        for n in xml.parse(PROVIDERS).iter("network-id"):
+            if len(imsi) > 6 and n.get("mcc", "") + n.get("mnc", "") == imsi[:6]:
+                return imsi[:6]
+    except (OSError, xml.ParseError):
+        pass
+    return imsi[:5]
+
+def digits(s, least, most):
+    if not least <= len(s) <= most or set(s) - set("0123456789"):
+        raise ValueError("not a PIN")
+    return s.encode("ascii")
+
 def text_at(d, pos):
     at, n = struct.unpack_from("<II", d, pos)
     if at + n > len(d):
@@ -110,12 +135,21 @@ class Translator:
         self.opened = False
         self.up = self.radio = False
         self.sim, self.lock = None, 0
+        self.tries = 0xffffffff
+        self.pin_tid, self.pin_end, self.pin_refused = None, 0, False
+        self.home = ""
         self.imsi = self.iccid = self.imei = self.version = ""
         self.reg, self.act, self.plmn, self.dbm = 1, 0xff, "", None
         self.name = ""
         self.attach_apn = ("", "", "")
         self.call, self.waiting, self.address = "off", None, None
+        self.dialled, self.both, self.call_end = None, False, 0
+        self.no_ipv6 = self.fell_back = False
         self.sent = {}
+        self.centre = None
+        self.outbox, self.sms_end, self.sms_out = collections.deque(), 0, False
+        self.seen = collections.deque(maxlen=20)
+        self.next_sms, self.messages = load_messages()
 
     def ask(self, cmd, kind, data=b""):
         self.seq = self.seq % 255 + 1
@@ -159,16 +193,24 @@ class Translator:
             self.iccid = bcd(d[1:])
         elif cmd == 0x0501 and len(d) >= 2:
             if d[0] in (0x82, 0x83):
-                self.sim = 0
+                self.sim, self.lock = 0, 0
                 self.ask(0x0a02, GET)
+                self.pin_done(OK)
             elif d[0] != self.sim or d[1] != self.lock:
                 self.sim, self.lock = d[0], d[1]
+                self.tries = 0xffffffff
                 say("SIM state %#x, lock %d" % (d[0], d[1]))
+                if d[0] in (1, 3):
+                    self.ask(0x0508, GET, b"\x01\x03")
                 self.tell(READY)
+        elif cmd == 0x0508 and len(d) >= 4 and d[1] == 3:
+            self.tries = d[3]
+            if self.pin_refused:
+                self.pin_done(PIN_REQUIRED)
         elif cmd == 0x0a02 and len(d) > 1:
             new = d[1:1 + d[0]].decode("ascii", "replace")
             if new.isdigit() and new != self.imsi:
-                self.imsi = new
+                self.imsi, self.home = new, home_code(new)
                 self.tell(READY)
         elif cmd == 0x0a03 and len(d) > 2:
             self.imei = "".join(chr(c) for c in d[2:2 + d[1]] if 48 <= c <= 57)[:15]
@@ -197,21 +239,48 @@ class Translator:
             if self.rssi() != old:
                 self.tell(SIGNAL)
         elif cmd == 0x0d09 and len(d) >= 15:
-            if d[0] == CID and struct.unpack_from("<H", d, 1)[0] & 1:
-                self.address = (d[3:7], [a for a in (d[7:11], d[11:15]) if any(a)])
-                self.finish(OK)
+            if d[0] == CID and self.call in ("opening", "on"):
+                v4, dns4, v6, dns6 = self.address or (None, [], None, [])
+                if d[1] & 1 and any(d[3:7]):
+                    v4, dns4 = d[3:7], [a for a in (d[7:11], d[11:15]) if any(a)]
+                if len(d) >= 131 and any(d[35:51]):
+                    v6, dns6 = d[35:51], [a for a in (d[99:115], d[115:131]) if any(a)]
+                if v4 or v6:
+                    self.address = (v4, dns4, v6, dns6)
+                    self.finish(OK)
         elif cmd in (0x0d04, 0x0d10) and kind == NOTI and len(d) >= 3 and d[0] == CID:
             if d[1] == 1:
                 self.finish(OK)
             elif d[1] in (0, 3):
                 say("connection ended, cause %d" % d[2])
                 self.ended()
+        elif cmd == 0x0402 and len(d) >= 6:
+            self.sms_came(d)
+        elif cmd == 0x0407:
+            self.ask(0x040a, GET)
+        elif cmd == 0x040a and d:
+            self.centre = d[1:1 + d[0]]
+            self.sms_next()
+        elif cmd == 0x0401 and len(d) >= 4 and self.sms_out:
+            error, ident = struct.unpack_from("<HB", d, 1)
+            if error:
+                say("message not sent: %#x" % error)
+            self.sms_sent(FAILURE if error else OK, ident)
         elif cmd == 0x8001 and len(d) >= 5:
             code = struct.unpack_from("<H", d, 3)[0]
+            if d[0] == 5 and d[1] == 1 and self.pin_tid is not None:
+                if code == 0x8000:
+                    self.sim, self.lock = 0, 0
+                    self.pin_done(OK)
+                else:
+                    self.pin_refused = True
+                    self.ask(0x0508, GET, b"\x01\x03")
             if code != 0x8000:
                 say("modem refuses %02x%02x: %#x" % (d[0], d[1], code))
                 if d[0] == 0x0d and d[1] in (1, 4):
                     self.ended()
+                elif d[0] == 4 and d[1] == 1 and self.sms_out:
+                    self.sms_sent(FAILURE)
 
     def finish(self, status):
         """Two messages say that a connection is there: state and address."""
@@ -229,8 +298,158 @@ class Translator:
         if self.call == "off":
             return
         failed = self.call == "opening"
+        if failed and self.both and self.registered():
+            if not self.no_ipv6:
+                say("trying again with IPv4 only")
+                self.no_ipv6, self.address = True, None
+                self.fell_back = True
+                self.dial(False)
+                return
+            # Not IPv6's fault then: ask for both again the next time
+            self.no_ipv6 = self.fell_back
         self.call, self.address = "off", None
         self.finish(FAILURE if failed else OK)
+
+    def pin_done(self, status):
+        tid, self.pin_tid, self.pin_refused = self.pin_tid, None, False
+        if tid is not None:
+            self.answer(tid, PIN, status, self.info(PIN))
+            self.tell(READY)
+
+    def enter_pin(self, tid, d):
+        kind, what = struct.unpack_from("<II", d)
+        if what or kind not in (2, 11):
+            self.answer(tid, PIN, UNSUPPORTED)
+            return
+        if kind == 2:
+            first, second = digits(text_at(d, 8), 4, 8), b""
+        else:
+            first, second = digits(text_at(d, 8), 8, 8), digits(text_at(d, 16), 4, 8)
+        # Every wrong try counts: one at a time, and none the SIM did not ask for
+        wanted = {1: 2, 2: 11}.get(self.lock if self.sim in (1, 3) else 0)
+        if self.pin_tid is not None or (self.sim is not None and wanted != kind):
+            self.answer(tid, PIN, FAILURE, self.info(PIN))
+            return
+        self.pin_tid, self.pin_end = tid, time.monotonic() + PIN_TIME
+        self.ask(0x0501, SET, struct.pack("<BBB8s8s", 3, len(first), len(second), first, second))
+
+    def sms_came(self, d):
+        """The network keeps a message until we say that we have it, so that is
+        said only once it is saved."""
+        kind, ident, n = d[1], d[4], d[5]
+        pdu, error = bytes(d[6:6 + n]), OK
+        if len(pdu) != n or n < 2:
+            error = SMS_DAMAGED
+        elif kind != 1:
+            say("delivery report")
+        elif pdu not in self.seen and all(p != pdu for _, _, p in self.messages):
+            index = self.next_sms
+            if len(self.messages) >= SMS_MOST or \
+               not self.keep(index + 1, self.messages + [(index, 0, pdu)]):
+                error = SMS_FULL
+            else:
+                self.seen.append(pdu)
+        else:
+            index = None
+        self.ask(0x0406, EXEC, struct.pack("<BHBB", kind, error, ident, 0))
+        if error:
+            say("message not taken: %#x" % error)
+        elif kind == 1 and index is not None:
+            say("message received")
+            if self.opened:
+                self.write_host(0x80000007, 0, struct.pack("<II16sIIII", 1, 0, SMS, SMS_STATUS,
+                                                           8, 2, index))
+
+    def keep(self, next_sms, messages):
+        try:
+            save(SMS_STORE, json.dumps({"next": next_sms, "messages": [
+                (i, state, pdu.hex()) for i, state, pdu in messages]}).encode())
+        except OSError as e:
+            say("messages not saved:", e.strerror)
+            return False
+        self.next_sms, self.messages = next_sms, messages
+        return True
+
+    def sms_next(self):
+        """One message at a time: the modem's answer does not say to which it is."""
+        if not self.outbox or self.sms_out:
+            return
+        tid, pdu = self.outbox[0]
+        if not self.sms_end:
+            self.sms_end = time.monotonic() + SMS_TIME
+        if not pdu[0]:
+            if self.centre is None:
+                self.ask(0x040a, GET)
+                return
+            pdu = bytes([len(self.centre)]) + self.centre + pdu[1:]
+        if len(pdu) > 255:
+            self.sms_sent(BAD)
+            return
+        self.sms_out = True
+        self.ask(0x0401, EXEC, bytes([2, 2, 0, len(pdu)]) + pdu)
+
+    def sms_sent(self, status, ident=0):
+        if self.outbox:
+            tid, _ = self.outbox.popleft()
+            self.sms_out, self.sms_end = False, 0
+            self.answer(tid, SMS_SEND, status, b"" if status else struct.pack("<I", ident), SMS)
+            self.sms_next()
+
+    def sms_request(self, tid, cid, change, d):
+        info = b""
+        if cid == SMS_CONFIG:
+            if change and (struct.unpack_from("<I", d)[0] or text_at(d, 4)):
+                self.answer(tid, cid, UNSUPPORTED, b"", SMS)
+                return
+            info = Info().u32(1, 0, SMS_MOST, 0).text("").done()
+        elif cid == SMS_READ:
+            form, flag, index = struct.unpack_from("<III", d)
+            if form:
+                self.answer(tid, cid, UNSUPPORTED, b"", SMS)
+                return
+            found = [m for m in self.messages if self.picks(m, flag, index)]
+            i = Info().u32(0, len(found))
+            for number, state, pdu in found:
+                i.ref(Info().u32(number, state).ref(pdu).done())
+            info = i.done()
+            if any(not m[1] for m in found):
+                self.keep(self.next_sms, [(n, 1 if (n, s, p) in found else s, p)
+                                          for n, s, p in self.messages])
+        elif cid == SMS_DELETE:
+            flag, index = struct.unpack_from("<II", d)
+            left = [m for m in self.messages if not self.picks(m, flag, index)]
+            if left != self.messages and not self.keep(self.next_sms, left):
+                self.answer(tid, cid, FAILURE, b"", SMS)
+                return
+        elif cid == SMS_STATUS:
+            info = struct.pack("<II", int(len(self.messages) >= SMS_MOST), 0)
+        else:
+            form, at, n = struct.unpack_from("<III", d)
+            pdu = d[4 + at:4 + at + n]
+            if form or n < 3 or len(pdu) != n or n < 3 + pdu[0]:
+                raise ValueError("not a message")
+            self.outbox.append((tid, pdu))
+            self.sms_next()
+            return
+        self.answer(tid, cid, OK, info, SMS)
+
+    def picks(self, m, flag, index):
+        if flag > 5:
+            raise ValueError("no such messages")
+        return {0: True, 1: m[0] == index, 2: m[1] == 0, 3: m[1] == 1}.get(flag, False)
+
+    def late(self, now):
+        """What the modem never answered."""
+        if self.pin_tid is not None and now >= self.pin_end:
+            say("no answer about the PIN")
+            self.pin_done(PIN_REQUIRED if self.pin_refused else FAILURE)
+        if self.waiting and now >= self.call_end:
+            say("no answer about the connection")
+            self.both = False
+            self.ended()
+        if self.sms_end and now >= self.sms_end:
+            say("no answer about a message")
+            self.sms_sent(FAILURE)
 
     def storage(self, m):
         cmd, ident, d = m[4], m[5], m[6:]
@@ -294,7 +513,7 @@ class Translator:
     def info(self, cid):
         i = Info()
         if cid == CAPS:
-            i.u32(1, 1, 1, 2, ALL, 0, 1, 1).text("").text(self.imei)
+            i.u32(1, 1, 1, 2, ALL, 3, 1, 1).text("").text(self.imei)
             i.text(self.version or "unknown").text("Samsung SM-J530F")
         elif cid == READY:
             i.u32(self.ready_state()).text(self.imsi).text(self.iccid).u32(0, 0)
@@ -302,11 +521,11 @@ class Translator:
             i.u32(1, int(self.radio))
         elif cid == PIN:
             i.u32(*{1: (2, 1), 2: (11, 1)}.get(self.lock if self.sim in (1, 3) else 0, (0, 0)))
-            i.u32(0xffffffff)
+            i.u32(self.tries)
         elif cid == PIN_LIST:
             i.u32(1 if self.sim == 3 else 2, 1, 4, 8, *([0] * 36))
         elif cid == HOME:
-            i.text(self.imsi[:5]).u32(1).text("").u32(1, 99, 99)
+            i.text(self.home).u32(1).text("").u32(1, 99, 99)
         elif cid == REGISTER:
             state = {2: 3, 3: 2, 4: 6, 6: 4}.get(self.reg, 2 if self.radio else 1)
             on = self.registered()
@@ -320,22 +539,34 @@ class Translator:
             i.u32(self.rssi(), 99, 30, 1, 0xffffffff)
         elif cid == CONNECT:
             state = {"on": 1, "opening": 2, "closing": 4}.get(self.call, 3)
-            i.u32(0, state, 0, 1).raw(INTERNET).u32(0)
+            v4, _, v6, _ = self.address or (None, [], None, [])
+            i.u32(0, state, 0, (2 if v6 else 0) | (1 if v4 or not v6 else 0)).raw(INTERNET).u32(0)
         elif cid == IPCONF:
             if self.address:
-                a, dns = self.address
-                i.u32(0, 1 | (4 if dns else 0) | 8, 0, 1).ref(struct.pack("<I", 32) + a, False)
-                i.u32(0, 0, 0, 0, len(dns)).ref(b"".join(dns), False).u32(0, 0, 1500, 0)
+                v4, dns4, v6, dns6 = self.address
+                has = lambda a, dns: (1 | (4 if dns else 0) | 8) if a else 0
+                on = lambda n, a: struct.pack("<I", n) + a if a else b""
+                i.u32(0, has(v4, dns4), has(v6, dns6))
+                i.u32(int(bool(v4))).ref(on(32, v4), False)
+                i.u32(int(bool(v6))).ref(on(64, v6), False).u32(0, 0)
+                i.u32(len(dns4)).ref(b"".join(dns4), False)
+                i.u32(len(dns6)).ref(b"".join(dns6), False)
+                i.u32(1500 if v4 else 0, 1500 if v6 else 0)
             else:
                 i.u32(*([0] * 15))
         elif cid == SERVICES:
-            i.u32(1, 0).ref(BASIC + struct.pack("<%dI" % (3 + len(CIDS)), 0, 0, len(CIDS), *CIDS))
+            i.u32(2, 0)
+            for service, cids in ((BASIC, CIDS), (SMS, SMS_CIDS)):
+                i.ref(service + struct.pack("<%dI" % (3 + len(cids)), 0, 0, len(cids), *cids))
         return i.done()
 
     def host_says(self, m):
         kind, size, tid = struct.unpack_from("<III", m)
         if kind == 1:
             self.opened, self.sent, self.waiting = True, {}, None
+            self.pin_tid = None
+            self.outbox.clear()
+            self.sms_out, self.sms_end = False, 0
             say("ModemManager opened the port")
             self.write_host(0x80000001, tid, struct.pack("<I", OK))
         elif kind == 2:
@@ -344,13 +575,13 @@ class Translator:
         elif kind == 3 and size >= 48:
             total, _, service, cid, change, n = struct.unpack_from("<II16sIII", m, 12)
             d = m[48:48 + n]
-            if total != 1 or service != BASIC or cid not in CIDS:
+            if total != 1 or cid not in {BASIC: CIDS, SMS: SMS_CIDS}.get(service, ()):
                 self.answer(tid, cid, UNSUPPORTED, b"", service)
                 return
             try:
-                self.request(tid, cid, change, d)
-            except (struct.error, ValueError):
-                self.answer(tid, cid, BAD)
+                (self.sms_request if service == SMS else self.request)(tid, cid, change, d)
+            except (struct.error, ValueError, IndexError):
+                self.answer(tid, cid, BAD, b"", service)
 
     def request(self, tid, cid, change, d):
         if not change:
@@ -364,6 +595,8 @@ class Translator:
             self.answer(tid, cid, OK, d)
         elif cid in (REGISTER, PACKET, SIGNAL):
             self.answer(tid, cid, OK, self.info(cid))
+        elif cid == PIN:
+            self.enter_pin(tid, d)
         elif cid == CONNECT:
             self.connect(tid, d)
         else:
@@ -379,6 +612,7 @@ class Translator:
                 self.answer(tid, CONNECT, OK, self.info(CONNECT))
                 return
             self.call, self.waiting = "closing", tid
+            self.call_end = time.monotonic() + CALL_TIME
             self.ask(0x0d04, SET, struct.pack("<BB103x", 0, CID))
             return
         apn, user, password = (text_at(d, p).encode("ascii") for p in (8, 16, 24))
@@ -387,10 +621,19 @@ class Translator:
         if not self.registered():
             self.answer(tid, CONNECT, FAILURE, self.info(CONNECT))
             return
+        ip = struct.unpack_from("<I", d, 40)[0]
         say("connecting")
         self.call, self.waiting, self.address = "opening", tid, None
+        self.dialled = apn, user, password
+        # Either will do: IPv4 alone if a carrier refuses both together
+        self.both, self.fell_back = ip in (3, 4), False
+        self.dial(ip == 2 or self.both and not self.no_ipv6)
+
+    def dial(self, ipv6):
+        apn, user, password = self.dialled
+        self.call_end = time.monotonic() + CALL_TIME
         has = (0x11 if user else 0) | (2 if password else 0)
-        self.ask(0x0d01, SET, struct.pack("<BBB100s24x", 1, CID, IPV4, apn))
+        self.ask(0x0d01, SET, struct.pack("<BBB100s23xB", 1, CID, 2, apn, IPV4V6 if ipv6 else 0))
         self.ask(0x0d04, SET, struct.pack("<BBI32s32s32xBBB", 1, CID, has, user, password,
                                           PAP if user else 0, 0, 0))
 
@@ -405,6 +648,13 @@ class Translator:
             wait = None
             if not is_steady:
                 wait = max(0, limit - time.monotonic()) * 1000
+            now = time.monotonic()
+            self.late(now)
+            for end in (self.pin_end if self.pin_tid is not None else 0, self.sms_end,
+                        self.call_end if self.waiting else 0):
+                if end:
+                    left = max(0, end - now) * 1000 + 1
+                    wait = left if wait is None else min(wait, left)
             events = p.poll(wait)
             if not is_steady and time.monotonic() >= limit:
                 if not self.up:
@@ -454,6 +704,22 @@ def save(path, data):
         f.flush()
         os.fsync(f.fileno())
     os.replace(path + ".new", path)
+
+def load_messages():
+    try:
+        with open(SMS_STORE, encoding="ascii") as f:
+            d = json.load(f)
+        messages = [(int(i), int(state), bytes.fromhex(pdu)) for i, state, pdu in d["messages"]]
+        return max([int(d["next"])] + [m[0] + 1 for m in messages]), messages
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, KeyError, TypeError):
+        say("the saved messages cannot be read, set aside")
+        try:
+            os.replace(SMS_STORE, SMS_STORE + ".damaged")
+        except OSError:
+            pass
+    return 1, []
 
 def give_up(why):
     print(why, file=sys.stderr, flush=True)
