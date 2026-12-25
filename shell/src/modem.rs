@@ -449,20 +449,55 @@ pub fn ensure_data_connection() -> bool {
         return true;
     }
     let kv = mmcli(&["-m", "any", "-K"]).map(|s| parse_kv(&s)).unwrap_or_default();
-    let code = kv.get("modem.3gpp.operator-code").cloned().unwrap_or_default();
-    let apn = apn_for(&code).unwrap_or_default();
-    let mut args = vec!["connection", "add", "type", "gsm", "ifname", "*", "con-name", "Mobile data", "connection.autoconnect", "yes"];
-    if !apn.is_empty() {
-        args.push("apn");
-        args.push(&apn);
+    let sim = kv
+        .get("modem.generic.sim")
+        .and_then(|s| mmcli(&["-i", s, "-K"]))
+        .map(|s| parse_kv(&s))
+        .unwrap_or_default();
+    let code = carrier(&sim, &kv);
+    if code.is_empty() {
+        // no SIM read yet (its PIN, no network): made the next time, or it
+        // would stay without the operator's APN for good
+        return false;
     }
+    let args = connection_args(&apn_for(&code).unwrap_or_default());
     Command::new("nmcli").args(&args).output().map(|o| o.status.success()).unwrap_or(false)
+}
+
+/// The operator code of the SIM. The network's own is the same only at home:
+/// abroad it is another operator, with another APN
+fn carrier(sim: &HashMap<String, String>, modem: &HashMap<String, String>) -> String {
+    let get = |kv: &HashMap<String, String>, k: &str| kv.get(k).cloned().filter(|v| v != "--").unwrap_or_default();
+    let own = get(sim, "sim.properties.operator-code");
+    if own.is_empty() && get(modem, "modem.3gpp.registration-state") == "home" {
+        return get(modem, "modem.3gpp.operator-code");
+    }
+    own
+}
+
+fn connection_args(apn: &Apn) -> Vec<String> {
+    let mut args = vec!["connection", "add", "type", "gsm", "ifname", "*", "con-name", "Mobile data", "connection.autoconnect", "yes"];
+    for (key, value) in [("apn", &apn.name), ("gsm.username", &apn.user), ("gsm.password", &apn.password)] {
+        if !value.is_empty() {
+            args.extend([key, value.as_str()]);
+        }
+    }
+    args.into_iter().map(String::from).collect()
+}
+
+/// An operator's internet access: some ask for a name and a password too, the
+/// same for everybody
+#[derive(Debug, Default, PartialEq)]
+pub struct Apn {
+    pub name: String,
+    pub user: String,
+    pub password: String,
 }
 
 /// The internet APN of an operator (MCC+MNC, "22201") from
 /// serviceproviders.xml; the first one marked for internet, or the first one
-pub fn apn_for(code: &str) -> Option<String> {
-    if code.len() < 5 {
+pub fn apn_for(code: &str) -> Option<Apn> {
+    if code.len() < 5 || !code.is_ascii() {
         return None;
     }
     let (mcc, mnc) = code.split_at(3);
@@ -470,7 +505,7 @@ pub fn apn_for(code: &str) -> Option<String> {
     apn_in(&xml, mcc, mnc)
 }
 
-pub fn apn_in(xml: &str, mcc: &str, mnc: &str) -> Option<String> {
+pub fn apn_in(xml: &str, mcc: &str, mnc: &str) -> Option<Apn> {
     let mnc_alt = mnc.trim_start_matches('0');
     for prov in xml.split("<provider").skip(1) {
         let prov = prov.split("</provider>").next().unwrap_or("");
@@ -484,7 +519,18 @@ pub fn apn_in(xml: &str, mcc: &str, mnc: &str) -> Option<String> {
         }
         let apns: Vec<&str> = gsm.split("<apn ").skip(1).collect();
         let pick = apns.iter().find(|a| a.contains("<usage type=\"internet\"")).or(apns.first())?;
-        return pick.split("value=\"").nth(1).and_then(|v| v.split('"').next()).map(|v| v.to_string());
+        let pick = pick.split("</apn>").next().unwrap_or("");
+        let plain = |s: &str| {
+            s.trim().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+        };
+        let inside = |tag: &str| {
+            pick.split(&format!("<{tag}>")).nth(1).and_then(|v| v.split(&format!("</{tag}>")).next()).map(plain).unwrap_or_default()
+        };
+        return pick.split("value=\"").nth(1).and_then(|v| v.split('"').next()).map(|v| Apn {
+            name: plain(v),
+            user: inside("username"),
+            password: inside("password"),
+        });
     }
     None
 }
@@ -501,8 +547,36 @@ mod apn_tests {
             <apn value="ibox.tim.it"><usage type="internet"/></apn></gsm></provider>
             <provider><name>Iliad</name><gsm><network-id mcc="222" mnc="50"/><apn value="iliad"><usage type="internet"/></apn></gsm></provider>
             </country></serviceproviders>"#;
-        assert_eq!(super::apn_in(xml, "222", "01").as_deref(), Some("ibox.tim.it"));
-        assert_eq!(super::apn_in(xml, "222", "50").as_deref(), Some("iliad"));
+        assert_eq!(super::apn_in(xml, "222", "01").map(|a| a.name).as_deref(), Some("ibox.tim.it"));
+        assert_eq!(super::apn_in(xml, "222", "50").map(|a| a.name).as_deref(), Some("iliad"));
         assert_eq!(super::apn_in(xml, "222", "99"), None);
+    }
+
+    #[test]
+    fn carrier_login_goes_along() {
+        let xml = r#"<provider><name>Wind</name><gsm><network-id mcc="202" mnc="09"/>
+            <apn value="mms.example"><usage type="mms"/><username>wrong</username></apn>
+            <apn value="gint.b-online.gr"><usage type="internet"/><username>web</username><password>a&amp;b</password></apn>
+            </gsm></provider>"#;
+        let apn = super::apn_in(xml, "202", "09").unwrap();
+        assert_eq!((apn.name.as_str(), apn.user.as_str(), apn.password.as_str()), ("gint.b-online.gr", "web", "a&b"));
+        let args = super::connection_args(&apn);
+        assert!(args.ends_with(&["apn", "gint.b-online.gr", "gsm.username", "web", "gsm.password", "a&b"].map(String::from)));
+        // nothing for a carrier without a login, or one that is not in the list
+        let plain = super::Apn { name: "internet".into(), ..Default::default() };
+        assert!(super::connection_args(&plain).ends_with(&["apn".to_string(), "internet".to_string()]));
+        assert!(super::connection_args(&Default::default()).ends_with(&["yes".to_string()]));
+    }
+
+    #[test]
+    fn carrier_is_the_sims_not_the_network_it_roams_on() {
+        let kv = |s: &str| super::parse_kv(s);
+        let abroad = kv("modem.3gpp.operator-code : 22210\nmodem.3gpp.registration-state : roaming");
+        assert_eq!(super::carrier(&kv("sim.properties.operator-code : 20205"), &abroad), "20205");
+        // a SIM that does not say: the network, but only at home
+        assert_eq!(super::carrier(&kv("sim.properties.operator-code : --"), &abroad), "");
+        let home = kv("modem.3gpp.operator-code : 20205\nmodem.3gpp.registration-state : home");
+        assert_eq!(super::carrier(&kv(""), &home), "20205");
+        assert_eq!(super::carrier(&kv(""), &kv("modem.3gpp.operator-code : --")), "");
     }
 }
