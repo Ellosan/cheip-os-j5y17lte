@@ -1,0 +1,357 @@
+From: Ellosan <Ellosan@users.noreply.github.com>
+Subject: [PATCH] i2c: exynos5: take turns with the modem; misc: build the J5's modem driver
+
+The modem talks to the power chip over the same bus. The change to
+i2c-exynos5.c is by 0xweird0, from https://github.com/0xweird0/sm-t585-linux
+(commit 7d8fe7f939a28ee142ae22abb4340a6167e05042, GPL-2.0).
+
+---
+--- a/drivers/i2c/busses/i2c-exynos5.c
++++ b/drivers/i2c/busses/i2c-exynos5.c
+@@ -3,6 +3,9 @@
+  * i2c-exynos5.c - Samsung Exynos5 I2C Controller Driver
+  *
+  * Copyright (C) 2013 Samsung Electronics Co., Ltd.
++ * Changes for the SM-T585:
++ * Copyright (C) 2026 0xweird0
++ * https://github.com/0xweird0/sm-t585-linux
+ */
+ 
+ #include <linux/kernel.h>
+@@ -18,6 +21,7 @@
+ #include <linux/clk.h>
+ #include <linux/slab.h>
+ #include <linux/io.h>
++#include <linux/iopoll.h>
+ #include <linux/of.h>
+ #include <linux/spinlock.h>
+ 
+@@ -162,7 +166,7 @@
+ #define HSI2C_MASTER_ID(x)			((x & 0xff) << 24)
+ #define MASTER_ID(x)				((x & 0x7) + 0x08)
+ 
+-#define EXYNOS5_I2C_TIMEOUT (msecs_to_jiffies(100))
++#define EXYNOS5_I2C_TIMEOUT (msecs_to_jiffies(1000))
+ 
+ enum i2c_type_exynos {
+ 	I2C_TYPE_EXYNOS5,
+@@ -205,6 +209,10 @@
+ 
+ 	/* Version of HS-I2C Hardware */
+ 	const struct exynos_hsi2c_variant *variant;
++
++	bool			has_modem;
++	bool			by_turns;
++	u32			direct_conf;
+ };
+ 
+ /**
+@@ -831,6 +839,189 @@
+ 	return ret;
+ }
+ 
++#define SEQ_SEMA_RELEASE	0x200
++#define SEQ_CON			0x500
++#define SEQ_STATE		0x504
++#define SEQ_INT_EN		0x508
++#define SEQ_FIFO		0x50c
++#define SEQ_INT_STATUS		0x510
++#define SEQ_OPS			0x600
++#define SEQ_VALUES		0x1000
++#define SEQ_END			0xff
++
++#define SEQ_ENABLE		BIT(0)
++#define SEQ_DEDICATE		BIT(1)
++#define SEQ_START		BIT(4)
++#define SEQ_RESET		BIT(31)
++
++#define SEQ_DONE		BIT(0)
++#define SEQ_UNEXPECTED		BIT(1)
++#define SEQ_CONFIG		BIT(6)
++#define SEQ_CLEAN		BIT(13)
++
++#define SEQ_MAX_DATA		8
++
++static bool modem_shares_bus;
++module_param(modem_shares_bus, bool, 0644);
++MODULE_PARM_DESC(modem_shares_bus, "take turns with the modem, set before it starts");
++
++struct exynos5_i2c_seq {
++	void __iomem *regs;
++	u32 ops;
++	int n;
++};
++
++static void exynos5_i2c_seq_add(struct exynos5_i2c_seq *seq, u8 reg, u32 value)
++{
++	int shift = 8 * (seq->n % 4);
++
++	seq->ops = (seq->ops & ~(0xffu << shift)) | (u32)reg << shift;
++	writel(seq->ops, seq->regs + SEQ_OPS + seq->n / 4 * 4);
++	writel(value, seq->regs + SEQ_VALUES + seq->n * 4);
++	if (++seq->n % 4 == 0)
++		seq->ops = ~0;
++}
++
++static void exynos5_i2c_seq_recover(struct exynos5_i2c *i2c, u32 state)
++{
++	u32 ctl;
++
++	writel(SEQ_RESET, i2c->regs + SEQ_CON);
++	writel(0, i2c->regs + SEQ_CON);
++	if (readl(i2c->regs + SEQ_STATE) & SEQ_DONE)
++		writel(SEQ_DONE, i2c->regs + SEQ_STATE);
++
++	if (state >= SEQ_CONFIG && state <= SEQ_CLEAN) {
++		ctl = readl(i2c->regs + HSI2C_CTL);
++		writel(ctl | HSI2C_SW_RST, i2c->regs + HSI2C_CTL);
++		writel(ctl & ~HSI2C_SW_RST, i2c->regs + HSI2C_CTL);
++		writel(1, i2c->regs + SEQ_SEMA_RELEASE);
++	}
++}
++
++static int exynos5_i2c_turn(struct exynos5_i2c *i2c, u16 chip, bool read,
++			    u8 reg, u8 *buf, int len)
++{
++	struct exynos5_i2c_seq seq = { .regs = i2c->regs, .ops = ~0 };
++	u32 where = read ? (chip & 0x7f) << 8 | reg : chip & 0x7f;
++	int i, first, err;
++	u32 state;
++
++	writel(0, i2c->regs + SEQ_CON);
++	writel(SEQ_ENABLE | SEQ_DEDICATE, i2c->regs + SEQ_CON);
++
++	exynos5_i2c_seq_add(&seq, HSI2C_TIMING_HS1, 0x0a0a0a0a);
++	exynos5_i2c_seq_add(&seq, HSI2C_TIMING_HS2, 0x050f0a02);
++	exynos5_i2c_seq_add(&seq, HSI2C_TIMING_HS3, 0x0000000c);
++	exynos5_i2c_seq_add(&seq, HSI2C_TIMING_SLA, 0x00000005);
++	exynos5_i2c_seq_add(&seq, HSI2C_TIMING_FS1, 0x26262600);
++	exynos5_i2c_seq_add(&seq, HSI2C_TIMING_FS2, 0x130f2626);
++	exynos5_i2c_seq_add(&seq, HSI2C_TIMING_FS3, 0x0001004c);
++	exynos5_i2c_seq_add(&seq, HSI2C_TRAILIG_CTL, 0x2ff);
++
++	exynos5_i2c_seq_add(&seq, HSI2C_CONF,
++			    HSI2C_AUTO_MODE | HSI2C_HS_MODE | BIT(28) | BIT(27) |
++			    3 << 16 | 3 << 13 | 0xff |
++			    (read ? HSI2C_10BIT_ADDR_MODE : 0));
++	exynos5_i2c_seq_add(&seq, HSI2C_TIMEOUT, 0);
++	exynos5_i2c_seq_add(&seq, HSI2C_FIFO_CTL, HSI2C_RXFIFO_EN |
++			    HSI2C_TXFIFO_EN | 8 << 16 | len << 4);
++	exynos5_i2c_seq_add(&seq, HSI2C_CTL, HSI2C_MASTER |
++			    (read ? HSI2C_RXCHON | BIT(30) : HSI2C_TXCHON) |
++			    (read && where & 0x4000 ? BIT(29) : 0));
++	exynos5_i2c_seq_add(&seq, HSI2C_ADDR, (where & 0x3fff) << 10);
++	exynos5_i2c_seq_add(&seq, HSI2C_AUTO_CONF, HSI2C_MASTER_RUN |
++			    HSI2C_STOP_AFTER_TRANS |
++			    (read ? HSI2C_READ_WRITE : 0) | len);
++	writel(readl(i2c->regs + SEQ_INT_STATUS), i2c->regs + SEQ_INT_STATUS);
++	exynos5_i2c_seq_add(&seq, HSI2C_INT_ENABLE,
++			    read ? HSI2C_INT_RX_ALMOSTFULL_EN :
++				   HSI2C_INT_TX_ALMOSTEMPTY_EN | BIT(7));
++
++	first = seq.n;
++	for (i = 0; i < len; i++)
++		exynos5_i2c_seq_add(&seq, read ? HSI2C_RX_DATA : HSI2C_TX_DATA,
++				    read ? 0x77 : buf[i]);
++	exynos5_i2c_seq_add(&seq, SEQ_END, 0);
++
++	writel(1, i2c->regs + SEQ_INT_EN);
++	writel(readl(i2c->regs + SEQ_CON) | SEQ_START, i2c->regs + SEQ_CON);
++
++	if (i2c->atomic)
++		err = readl_poll_timeout_atomic(i2c->regs + SEQ_STATE, state,
++				state & (SEQ_DONE | SEQ_UNEXPECTED), 5, 500000);
++	else
++		err = readl_poll_timeout(i2c->regs + SEQ_STATE, state,
++				state & (SEQ_DONE | SEQ_UNEXPECTED), 20, 500000);
++	writel(0, i2c->regs + SEQ_INT_EN);
++
++	if (err || state & SEQ_UNEXPECTED) {
++		dev_err_ratelimited(i2c->dev,
++				    "turn with chip %#x failed: state %#x fifo %#x int %#x\n",
++				    chip, state, readl(i2c->regs + SEQ_FIFO),
++				    readl(i2c->regs + SEQ_INT_STATUS));
++		exynos5_i2c_seq_recover(i2c, state);
++		return err ?: -ENXIO;
++	}
++
++	if (read)
++		for (i = 0; i < len; i++)
++			buf[i] = readl(i2c->regs + SEQ_VALUES + (first + i) * 4);
++
++	writel(state | SEQ_DONE, i2c->regs + SEQ_STATE);
++	writel(readl(i2c->regs + SEQ_INT_STATUS), i2c->regs + SEQ_INT_STATUS);
++	writel(0, i2c->regs + SEQ_CON);
++	return 0;
++}
++
++static int exynos5_i2c_turns(struct exynos5_i2c *i2c, struct i2c_msg *msgs,
++			     int num)
++{
++	u8 out[SEQ_MAX_DATA + 1];
++	int i, n, err = 0;
++
++	if (num == 2 && !(msgs[0].flags & I2C_M_RD) && msgs[0].len == 1 &&
++	    msgs[1].flags & I2C_M_RD && msgs[0].addr == msgs[1].addr) {
++		for (i = 0; i < msgs[1].len && !err; i += n) {
++			n = min(msgs[1].len - i, SEQ_MAX_DATA);
++			err = exynos5_i2c_turn(i2c, msgs[0].addr, true,
++					       msgs[0].buf[0] + i,
++					       msgs[1].buf + i, n);
++		}
++		return err;
++	}
++
++	if (num == 1 && !(msgs[0].flags & I2C_M_RD) && msgs[0].len > 1) {
++		for (i = 1; i < msgs[0].len && !err; i += n) {
++			n = min(msgs[0].len - i, SEQ_MAX_DATA);
++			out[0] = msgs[0].buf[0] + i - 1;
++			memcpy(out + 1, msgs[0].buf + i, n);
++			err = exynos5_i2c_turn(i2c, msgs[0].addr, false, 0,
++					       out, n + 1);
++		}
++		return err;
++	}
++
++	return -EOPNOTSUPP;
++}
++
++static void exynos5_i2c_set_turns(struct exynos5_i2c *i2c, bool on)
++{
++	if (on) {
++		i2c->direct_conf = readl(i2c->regs + HSI2C_CONF);
++		disable_irq_nosync(i2c->irq);
++	} else {
++		writel(0, i2c->regs + HSI2C_INT_ENABLE);
++		writel(i2c->direct_conf, i2c->regs + HSI2C_CONF);
++		exynos5_i2c_reset(i2c);
++		exynos5_i2c_clr_pend_irq(i2c);
++		enable_irq(i2c->irq);
++	}
++	i2c->by_turns = on;
++	dev_info(i2c->dev, "%s\n", on ? "taking turns with the modem" :
++					"bus is ours alone");
++}
++
+ static int exynos5_i2c_xfer(struct i2c_adapter *adap,
+ 			struct i2c_msg *msgs, int num)
+ {
+@@ -844,6 +1035,23 @@
+ 	ret = clk_enable(i2c->clk);
+ 	if (ret)
+ 		goto err_pclk;
++
++	if (i2c->has_modem && READ_ONCE(modem_shares_bus) != i2c->by_turns)
++		exynos5_i2c_set_turns(i2c, !i2c->by_turns);
++
++	if (i2c->by_turns) {
++		ret = exynos5_i2c_turns(i2c, msgs, num);
++		goto done;
++	}
++
++	if ((readl(i2c->regs + HSI2C_TRANS_STATUS) & HSI2C_MASTER_ST_MASK) == 0xc) {
++		dev_warn_ratelimited(i2c->dev,
++				     "master lost arbitration, resetting\n");
++		exynos5_i2c_reset(i2c);
++	}
++
++	if (!(readl(i2c->regs + HSI2C_CONF) & HSI2C_AUTO_MODE))
++		exynos5_i2c_reset(i2c);
+ 
+ 	for (i = 0; i < num; ++i) {
+ 		ret = exynos5_i2c_xfer_msg(i2c, msgs + i, i + 1 == num);
+@@ -851,6 +1059,7 @@
+ 			break;
+ 	}
+ 
++done:
+ 	clk_disable(i2c->clk);
+ err_pclk:
+ 	clk_disable(i2c->pclk);
+@@ -896,6 +1105,7 @@
+ 
+ 	if (of_property_read_u32(np, "clock-frequency", &i2c->op_clock))
+ 		i2c->op_clock = I2C_MAX_STANDARD_MODE_FREQ;
++	i2c->has_modem = of_property_read_bool(np, "samsung,modem-shares-bus");
+ 
+ 	strscpy(i2c->adap.name, "exynos5-i2c", sizeof(i2c->adap.name));
+ 	i2c->adap.owner   = THIS_MODULE;
+@@ -964,9 +1174,6 @@
+ 
+ 	platform_set_drvdata(pdev, i2c);
+ 
+-	clk_disable(i2c->clk);
+-	clk_disable(i2c->pclk);
+-
+ 	return 0;
+ 
+  err_clk:
+@@ -983,8 +1190,8 @@
+ 
+ 	i2c_del_adapter(&i2c->adap);
+ 
+-	clk_unprepare(i2c->clk);
+-	clk_unprepare(i2c->pclk);
++	clk_disable_unprepare(i2c->clk);
++	clk_disable_unprepare(i2c->pclk);
+ }
+ 
+ static int exynos5_i2c_suspend_noirq(struct device *dev)
+@@ -992,8 +1199,8 @@
+ 	struct exynos5_i2c *i2c = dev_get_drvdata(dev);
+ 
+ 	i2c_mark_adapter_suspended(&i2c->adap);
+-	clk_unprepare(i2c->clk);
+-	clk_unprepare(i2c->pclk);
++	clk_disable_unprepare(i2c->clk);
++	clk_disable_unprepare(i2c->pclk);
+ 
+ 	return 0;
+ }
+@@ -1011,13 +1218,14 @@
+ 	if (ret)
+ 		goto err_pclk;
+ 
+-	ret = exynos5_hsi2c_clock_setup(i2c);
+-	if (ret)
+-		goto err_clk;
+-
+-	exynos5_i2c_init(i2c);
+-	clk_disable(i2c->clk);
+-	clk_disable(i2c->pclk);
++	if (!i2c->by_turns) {
++		ret = exynos5_hsi2c_clock_setup(i2c);
++		if (ret)
++			goto err_clk;
++
++		exynos5_i2c_init(i2c);
++	}
++
+ 	i2c_mark_adapter_resumed(&i2c->adap);
+ 
+ 	return 0;
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -567,6 +567,15 @@
+ 	    - lan966x-serdes (PHY_LAN966X_SERDES)
+ 	    - lan966x-miim (MDIO_MSCC_MIIM)
+ 	    - lan966x-switch (LAN966X_SWITCH)
++
++config J5Y17_MODEM
++	tristate "Samsung Galaxy J5 (2017) modem"
++	depends on ARCH_EXYNOS && ARM64 && OF && WWAN
++	select CRC32
++	help
++	  Starts the modem in the Exynos 7870 of the Samsung Galaxy J5 (2017)
++	  and offers it as a WWAN device. It needs a program that knows
++	  Samsung's modem messages.
+ 
+ source "drivers/misc/c2port/Kconfig"
+ source "drivers/misc/eeprom/Kconfig"
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -71,3 +71,4 @@
+ obj-y				+= amd-sbi/
+ obj-$(CONFIG_MISC_RP1)		+= rp1/
+ obj-$(CONFIG_INTEL_SSEI)	+= issei/
++obj-$(CONFIG_J5Y17_MODEM)	+= j5y17-modem.o

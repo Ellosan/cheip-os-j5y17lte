@@ -57,6 +57,8 @@ jobs:
             drivers/gpu/drm/panel/panel-samsung-s6e8aa5x01-j5y17.o \
             drivers/power/supply/s2mu005-safe-charger.o \
             drivers/mfd/sec-common.o \
+            drivers/i2c/busses/i2c-exynos5.o \
+            drivers/misc/j5y17-modem.o \
             drivers/media/i2c/imx258.o \
             drivers/media/platform/samsung/exynos7870-csis/ \
             drivers/nfc/s3fwrn5/ \

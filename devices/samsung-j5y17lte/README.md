@@ -8,7 +8,7 @@ Samsung's published kernel source and the running stock system, not from tests.
 
 ## Test order
 
-The kernel is built once, with eleven device trees. Each adds one part to the one
+The kernel is built once, with twelve device trees. Each adds one part to the one
 before, so a boot that fails points at one change:
 
 | Step | Boot image | Adds | Check |
@@ -24,6 +24,7 @@ before, so a boot that fails points at one change:
 | 9 | `9-nfc` | NFC chip | `ls /sys/class/nfc` |
 | 10 | `10-sound` | earpiece, headphones, microphones | `speaker-test -c2 -t sine -l1`, `arecord -d 5 -f S16_LE -r 48000 -c 2 t.wav`; `i2cdetect` on bus 13860000 shows the speaker's amplifier |
 | 11 | `11-speaker` | loudspeaker (NXP TFA989x), start at low volume | `speaker-test -c2 -t sine -l1` |
+| 12 | `12-modem` | the modem: mobile data on LTE, first SIM only | `rc-service j5-modemd status`, `mmcli -m any` |
 
 1. Back up Boot, System, EFS and Data in TWRP, to the SD card or a PC.
 2. Install `j5-console-recovery.zip` from TWRP. It replaces the Android
@@ -67,6 +68,8 @@ only these, in a few minutes.
 - **NFC in Cheip OS:** there is no NFC app; only command line tools use it.
   Whether this chip answers the kernel's S3FWRN5 driver is not known.
 - **Touch keys, light, proximity and grip sensors:** not described.
-- **Calls, SMS, mobile data:** no Linux driver for the Shannon SS315 modem.
+- **Calls and SMS:** `j5-modemd` only does mobile data so far. Calls also need the
+  sound path between the modem and the codec.
+- **MMS, RCS, VoLTE, second SIM:** not done.
 - **Bluetooth firmware:** `BCM4345C0.hcd` is not redistributable. It is copied
   from the phone's own backup to `/lib/firmware/brcm/`.

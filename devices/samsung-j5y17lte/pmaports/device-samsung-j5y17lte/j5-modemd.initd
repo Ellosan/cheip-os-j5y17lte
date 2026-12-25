@@ -1,0 +1,30 @@
+#!/sbin/openrc-run
+# The modem (boot image of step 12 and later): starts it and offers it to
+# ModemManager as a standard one.
+#
+# Not restarted by itself: j5-modemd leaves out a start after the phone went
+# down in the last two, and that must hold until the next boot. After a modem
+# crash: rc-service j5-modemd restart
+
+description="Modem of the Galaxy J5 (2017)"
+command="/usr/libexec/j5-modemd"
+command_background=true
+pidfile="/run/j5-modemd.pid"
+output_logger="logger -t j5-modemd"
+error_logger="logger -t j5-modemd"
+
+depend() {
+	need localmount
+	after udev-settle modules
+	before modemmanager
+}
+
+start_pre() {
+	[ -d /proc/device-tree/reserved-memory/modem@b0000000 ] && return 0
+	ewarn "This boot image is without the modem"
+	return 1
+}
+
+stop_post() {
+	modprobe -q -r j5y17-modem || true
+}

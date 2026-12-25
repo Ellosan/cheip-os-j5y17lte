@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J5 (2017) for Cheip OS. Step 12: the modem (Shannon SS315).
+ *
+ * Its memory and the bootloader's message to it, from this phone's stock
+ * device tree (modem_if and dram_init). It shares the power chip's bus.
+ */
+
+#include "exynos7870-j5y17lte-11-speaker.dts"
+
+/ {
+	reserved-memory {
+		cp-info@affff000 {
+			compatible = "samsung,exynos7870-deliver-cp";
+			reg = <0x0 0xaffff000 0x1000>;
+			no-map;
+		};
+
+		modem@b0000000 {
+			compatible = "samsung,exynos7870-modem-shmem";
+			reg = <0x0 0xb0000000 0x7800000>;
+			no-map;
+		};
+	};
+};
+
+&hsi2c0 {
+	samsung,modem-shares-bus;
+};
