@@ -44,6 +44,16 @@ fetch_libcamera() {
 	rm -rf "$tmp"
 }
 
+# The Cheip OS packages in pmaports. material-colors 0.5.0 declares Rust 1.97 and
+# this Alpine release has 1.96.1: let cargo try (only in this copy).
+cheip_packages() {
+	sh "$REPO_ROOT/scripts/pmaports-cheip.sh" "$PMB_APORTS"
+	apkbuild="$PMB_APORTS/cheip/cheip-shell/APKBUILD"
+	sed -i -E 's/cargo (build|test) --frozen/& --ignore-rust-version/' "$apkbuild"
+	need "two cargo commands in cheip-shell" \
+		test "$(grep -c -- '--ignore-rust-version' "$apkbuild")" -eq 2
+}
+
 build_kernel() {
 	need "a version in RELEASE" grep -qE '^[0-9]+(\.[0-9]+)+$' "$REPO_ROOT/RELEASE"
 	rm -rf "$PMB_APORTS"/device/*/linux-postmarketos-exynos7870 "$PMB_APORTS"/device/*/device-$DEVICE
@@ -64,7 +74,7 @@ build_kernel() {
 	pmb build --arch aarch64 libcamera
 	# the shell too, so that the console image is not made for nothing; the
 	# cheip step finds it already built
-	sh "$REPO_ROOT/scripts/pmaports-cheip.sh" "$PMB_APORTS"
+	cheip_packages
 	pmb build --arch aarch64 cheip-shell
 	pmb build --arch aarch64 linux-postmarketos-exynos7870
 	pmb build --arch aarch64 device-$DEVICE
@@ -77,7 +87,7 @@ build_image() {
 	pmb zap
 	if [ "$UI" = cheip ]; then
 		need "a version in RELEASE" grep -qE '^[0-9]+(\.[0-9]+)+$' "$REPO_ROOT/RELEASE"
-		sh "$REPO_ROOT/scripts/pmaports-cheip.sh" "$PMB_APORTS"
+		cheip_packages
 		pmb build --arch aarch64 cheip-shell
 	else
 		pmbootstrap config ui console
