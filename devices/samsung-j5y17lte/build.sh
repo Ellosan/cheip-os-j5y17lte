@@ -20,7 +20,10 @@ REPO_ROOT="$(cd "$DEVICE_DIR/../.." && pwd)"
 : "${PMB_WORK:?}" "${PMB_APORTS:?}" "${PMOS_PASSWORD:?}"
 OUT="${OUT:-$REPO_ROOT/dist}"
 UI="${1:?kernel, console or cheip}"
-pmb() { pmbootstrap -y "$@"; }
+# --no-ccache: this pmbootstrap asks Rust builds for sccache without installing it,
+# and the runner starts with an empty cache anyway. --timeout: linking the shell
+# may print nothing for longer than the 15 minutes allowed in CI.
+pmb() { pmbootstrap -y --no-ccache --timeout 3600 "$@"; }
 # need <what> <command>: a check that says what is missing
 need() { what="$1"; shift; "$@" || { echo "check failed: $what" >&2; exit 1; }; }
 
@@ -59,6 +62,10 @@ build_kernel() {
 	# the quick ones first: the kernel takes half an hour
 	pmb build --arch aarch64 neard
 	pmb build --arch aarch64 libcamera
+	# the shell too, so that the console image is not made for nothing; the
+	# cheip step finds it already built
+	sh "$REPO_ROOT/scripts/pmaports-cheip.sh" "$PMB_APORTS"
+	pmb build --arch aarch64 cheip-shell
 	pmb build --arch aarch64 linux-postmarketos-exynos7870
 	pmb build --arch aarch64 device-$DEVICE
 }
