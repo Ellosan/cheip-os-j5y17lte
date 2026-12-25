@@ -44,14 +44,25 @@ fetch_libcamera() {
 	rm -rf "$tmp"
 }
 
-# The Cheip OS packages in pmaports. material-colors 0.5.0 declares Rust 1.97 and
-# this Alpine release has 1.96.1: let cargo try (only in this copy).
+# The Cheip OS packages in pmaports. material-colors 0.5.0 wants Rust 1.97 for one
+# function, isolate_lowest_one(), and this Alpine release has 1.96.1. Only in this
+# copy of the package: write the function out and do not ask for 1.97.
 cheip_packages() {
 	sh "$REPO_ROOT/scripts/pmaports-cheip.sh" "$PMB_APORTS"
-	apkbuild="$PMB_APORTS/cheip/cheip-shell/APKBUILD"
-	sed -i -E 's/cargo (build|test) --frozen/& --ignore-rust-version/' "$apkbuild"
-	need "two cargo commands in cheip-shell" \
-		test "$(grep -c -- '--ignore-rust-version' "$apkbuild")" -eq 2
+	python3 - "$PMB_APORTS/cheip/cheip-shell/APKBUILD" <<-'EOF'
+	import re, sys
+	s = open(sys.argv[1]).read()
+	s, n = re.subn(r"cargo (?:build|test) --frozen", r"\g<0> --ignore-rust-version", s)
+	assert n == 2, "cargo build and test"
+	fetch = "\tcargo fetch --locked\n"
+	assert s.count(fetch) == 1, "cargo fetch"
+	s = s.replace(fetch, fetch + """\
+	\tlocal random="$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*/material-colors-0.5.0/src/utils/random.rs')"
+	\tsed -i 's/range\\.isolate_lowest_one() == range/(range \\& range.wrapping_neg()) == range/' "$random"
+	\tgrep -q 'range & range.wrapping_neg()' "$random"
+	""")
+	open(sys.argv[1], "w").write(s)
+	EOF
 }
 
 build_kernel() {
