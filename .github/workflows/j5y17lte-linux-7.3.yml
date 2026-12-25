@@ -89,4 +89,5 @@ jobs:
 
       - name: Show pmbootstrap log on failure
         if: failure()
-        run: sudo grep -v '^warning: cheip-shell@' "$PMB_WORK/log.txt" | tail -n 300 || true
+        run: |
+          sudo grep -v '^warning: cheip-shell@' "$PMB_WORK/log.txt" | tail -n 300 || true
