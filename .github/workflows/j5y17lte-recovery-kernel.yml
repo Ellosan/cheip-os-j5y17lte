@@ -1,0 +1,38 @@
+name: Galaxy J5 2017, recovery kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [j5y17lte-drivers]
+    paths:
+      - .github/workflows/j5y17lte-recovery-kernel.yml
+      - devices/samsung-j5y17lte/recovery/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: j5y17lte-recovery-kernel
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Samsung's kernel for the recovery
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/out" ubuntu:18.04 bash -euc '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+              bc bison build-essential ca-certificates flex git libssl-dev perl python > /dev/null
+            bash /src/devices/samsung-j5y17lte/recovery/build-kernel.sh /tmp/work /out'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: j5-recovery-kernel
+          path: dist/
+          if-no-files-found: error
