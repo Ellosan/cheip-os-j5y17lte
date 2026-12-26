@@ -1,1 +1,108 @@
-The guide comes with the finished package.
+CHEIP OS ON A MICROSD CARD - Samsung Galaxy J5 2017 (SM-J530F)
+==============================================================
+
+Cheip OS goes on the microSD card. One UI stays installed on the phone.
+
+  Turn the phone on normally .................. One UI
+  Turn it on with Volume Up + Home + Power .... Cheip OS
+
+Only the phone's RECOVERY part is replaced. One UI and your data are not.
+Cheip OS has never run on a real J5 yet: some things may not work.
+
+
+YOU NEED
+--------
+- A microSD card, 8 GB or more (32 GB, A1 is better). EVERYTHING ON IT IS ERASED.
+- The Windows PC with Odin, a card reader and the USB cable.
+- The full Samsung firmware for SM-J530F on the PC, in case of trouble:
+  the same version as on the phone, or newer. You used it before.
+- Phone battery at 70 % or more.
+
+
+PART 1 - CHECK THE PHONE (nothing is changed)
+---------------------------------------------
+1. Turn the phone off. Hold Volume Down + Home + Power, then press Volume Up.
+   This is Download mode.
+2. Read the small text at the top. If "RMM STATE" or "KG STATE" says
+   PRENORMAL, STOP and tell me. (If there is no such line, that is fine.)
+3. Leave it: hold Volume Down + Power for about 10 seconds.
+
+
+PART 2 - MAKE THE CARD
+----------------------
+1. On the PC, install balenaEtcher (etcher.balena.io).
+2. Take the card out of the phone and put it in the PC. Copy off anything
+   you want to keep.
+3. Etcher: "Flash from file" > cheip-os-microsd.img.xz (do not unpack it).
+4. "Select target" > the microSD card. Check the size: not another drive!
+5. "Flash!", and wait until it has also finished "Validating".
+6. If Windows asks to format the disk, press CANCEL.
+7. Turn the phone off and put the card in.
+
+
+PART 3 - PUT THE START FILE ON THE PHONE
+----------------------------------------
+1. Go into Download mode again and connect the USB cable.
+2. Open Odin. A box at the top left shows "COM".
+3. Press AP and choose  odin\cheip-start-02-sdcard.tar
+   Leave BL, CP, CSC and USERDATA EMPTY.
+4. Options: untick "Auto Reboot". "Re-Partition" and "Nand Erase" must be OFF.
+5. Press Start and wait for the green PASS.
+6. Unplug the cable. Now, without letting One UI start in between:
+   hold Volume Down + Power until the screen goes black, then AT ONCE hold
+   Volume Up + Home + Power. Let go when the Samsung logo appears.
+   (If One UI starts first, it may put Samsung's own recovery back. Nothing is
+   broken: do Part 3 again.)
+
+
+PART 4 - THE FIRST START
+------------------------
+- Wait up to 10 minutes. The first start makes the system fill the card.
+- Then you see "Welcome to Cheip OS".
+- Check: the screen, touch, the buttons, Wi-Fi.
+- With start file 02 there is no battery level, no charging control, no
+  sound, no camera and no SIM yet. That is normal. Keep this first try short,
+  and charge the phone in One UI or while it is off.
+
+If that works, go back to Part 3 with  odin\cheip-start-12-modem.tar
+It has everything: brightness, charging, sound, rear camera, NFC and the SIM.
+You do not need to write the card again.
+  - The first time you charge in Cheip OS, stay near the phone. If it
+    gets hot, unplug it.
+  - Try a normal call first, and check that you hear each other.
+    DO NOT test by calling 112, and do not rely on this phone for
+    emergencies until normal calls work.
+
+If file 12 does not start, try 11, then 10, and so on down, and tell me the
+highest number that works: that shows me which part is wrong.
+
+
+BACK TO ONE UI
+--------------
+- Press and hold Power > Restart (or Power off), then turn it on normally.
+- Frozen? Hold Volume Down + Power for about 10 seconds, then let go.
+
+In One UI, a message may say that the SD card is not supported or
+needs to be set up. DO NOT press Format or Set up: that erases Cheip OS.
+
+Do not pull the card out while Cheip OS is running.
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+Black screen or the logo for more than 10 minutes:
+    Hold Volume Down + Power for 10 seconds. One UI starts.
+Samsung's own recovery appears instead of Cheip OS:
+    Choose "Reboot system now", then do Part 3 again.
+Odin says FAIL, or "Only official released binaries are allowed":
+    Stop and tell me what it says.
+One UI does not start at all:
+    Download mode, then Odin with the full Samsung firmware: BL, AP, CP
+    and HOME_CSC. HOME_CSC keeps your data; the plain CSC file erases it.
+
+To remove Cheip OS completely, flash the same Samsung firmware with
+HOME_CSC, and format the card in One UI.
+
+Note: this trips Samsung's Knox for good, if TWRP has not already done it.
+Secure Folder and Samsung Pass then stop working, also in One UI.
+Do not install system updates from inside Cheip OS while it runs from the card.
