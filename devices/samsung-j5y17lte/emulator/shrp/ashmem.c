@@ -36,3 +36,43 @@ int ioctl(int fd, int cmd, void *arg)
 	}
 	return ret;
 }
+
+/*
+ * Restart and power off: SHRP asks Android's init for them (sys.powerctl).
+ * There is no such init here, so do what it does: write everything out, make
+ * the file systems read-only, and tell the kernel, with the reason ("recovery",
+ * "download") for the bootloader.
+ */
+static int starts(const char *s, const char *with)
+{
+	while (*with)
+		if (*s++ != *with++)
+			return 0;
+	return 1;
+}
+
+int __system_property_set(const char *name, const char *value)
+{
+	long wait[2] = {0, 700000000}, f, cmd = 0x01234567;
+	const char *why = 0;
+
+	if (!name || !value || !starts(name, "sys.powerctl"))
+		return -1;	/* nobody keeps Android's settings here */
+	if (starts(value, "shutdown")) {
+		cmd = 0x4321fedc;
+	} else if (starts(value, "reboot,") && value[7]) {
+		cmd = (int)0xa1b2c3d4;
+		why = value + 7;
+	}
+	sc(81, 0, 0, 0);
+	f = sc(56, -100, (long)"/proc/sysrq-trigger", 1);
+	if (f >= 0)
+		sc(64, f, (long)"u", 1);
+	sc(101, (long)wait, 0, 0);
+	{
+		register long x8 asm("x8") = 142, x0 asm("x0") = (int)0xfee1dead, x1 asm("x1") = 672274793,
+			x2 asm("x2") = cmd, x3 asm("x3") = (long)why;
+		asm volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3) : "memory");
+	}
+	return 0;
+}
