@@ -198,6 +198,11 @@ pub fn push_home(ui: &AppWindow, st: &State) {
         s.set_storage_total(files::human_size(total).into());
         s.set_storage_ratio(if total > 0 { used as f32 / total as f32 } else { 0.0 });
     }
+    let card = files::sd_card();
+    f.set_card(card.is_some());
+    if let Some((used, total)) = card.and_then(|c| files::disk_usage(&c)) {
+        f.set_card_storage(format!("{} free of {}", files::human_size(total.saturating_sub(used)), files::human_size(total)).into());
+    }
 }
 
 fn push_list(ui: &AppWindow, st: &mut State) {
@@ -211,8 +216,9 @@ fn push_list(ui: &AppWindow, st: &mut State) {
     push_sel(ui, fx);
     let home = files::home();
     let at_home = st.cwd == home;
-    f.set_path_label((if at_home { "Internal storage".to_string() } else { st.cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() }).into());
-    f.set_can_up(!at_home);
+    let at_card = files::sd_card().is_some_and(|c| st.cwd == c);
+    f.set_path_label((if at_home { "Internal storage".to_string() } else if at_card { crate::i18n::tr("microSD card") } else { st.cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() }).into());
+    f.set_can_up(!at_home && !at_card);
 }
 
 pub fn push(ui: &AppWindow, st: &State) {
@@ -518,6 +524,16 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     f.on_open_storage(with!(ui, st, |ui, s| {
         s.cwd = files::home();
         open_category(&ui, &mut s, "folder");
+    }));
+    f.on_open_card(with!(ui, st, |ui, s| {
+        match files::sd_card() {
+            Some(c) => {
+                s.cwd = c;
+                open_category(&ui, &mut s, "folder");
+            }
+            // pulled out meanwhile
+            None => push_home(&ui, &s),
+        }
     }));
     f.on_open_category(with!(ui, st, |ui, s, id| { open_category(&ui, &mut s, &id); }));
     f.on_open(with!(ui, st, |ui, s, i| {

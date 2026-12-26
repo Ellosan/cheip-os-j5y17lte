@@ -7,11 +7,11 @@ msgstr ""
 msgid "Version "
 msgstr "Версия "
 
-#: shell/ui/appopts.slint:90 shell/ui/files.slint:738 shell/ui/screens.slint:2328
+#: shell/ui/appopts.slint:90 shell/ui/files.slint:751 shell/ui/screens.slint:2363
 msgid "Install"
 msgstr "Установить"
 
-#: shell/ui/appopts.slint:91 shell/ui/files.slint:738 shell/ui/store.slint:35
+#: shell/ui/appopts.slint:91 shell/ui/files.slint:751 shell/ui/store.slint:35
 msgid "Update"
 msgstr "Обновить"
 
@@ -346,7 +346,7 @@ msgstr "Города с таким именем нет"
 msgid "Clock"
 msgstr "Часы"
 
-#: shell/ui/clock.slint:491 shell/ui/clock.slint:517 shell/ui/screens.slint:2277
+#: shell/ui/clock.slint:491 shell/ui/clock.slint:517 shell/ui/screens.slint:2312
 msgid "Timer"
 msgstr "Таймер"
 
@@ -378,11 +378,11 @@ msgstr ""
 msgid "Mobile"
 msgstr ""
 
-#: shell/ui/data.slint:954 shell/ui/files.slint:142 apps/code/ui/app.slint:282
+#: shell/ui/data.slint:954 shell/ui/files.slint:144 apps/code/ui/app.slint:282
 msgid "Files"
 msgstr "Файлы"
 
-#: shell/ui/data.slint:1085 shell/ui/settings.slint:316 shell/ui/webchrome.slint:277
+#: shell/ui/data.slint:1089 shell/ui/settings.slint:316 shell/ui/webchrome.slint:277
 msgid "Settings"
 msgstr "Настройки"
 
@@ -442,7 +442,7 @@ msgstr "Включить детокс"
 msgid "Apps in Detox"
 msgstr "Приложения в детоксе"
 
-#: shell/ui/detox.slint:352 shell/ui/files.slint:732 shell/ui/screens.slint:1006
+#: shell/ui/detox.slint:352 shell/ui/files.slint:745 shell/ui/screens.slint:1006
 msgid "Done"
 msgstr "Готово"
 
@@ -458,119 +458,123 @@ msgstr "Нажмите для ночных часов, держите, чтоб�
 msgid "Name"
 msgstr "Имя"
 
-#: shell/ui/files.slint:151
+#: shell/ui/files.slint:153
 msgid "Internal storage"
 msgstr "Внутренняя память"
 
-#: shell/ui/files.slint:159
+#: shell/ui/files.slint:168 shell/src/ctl_files.rs:220
+msgid "microSD card"
+msgstr "Карта microSD"
+
+#: shell/ui/files.slint:172
 msgid "Categories"
 msgstr "Разделы"
 
-#: shell/ui/files.slint:176
+#: shell/ui/files.slint:189
 msgid "Indexing files…"
 msgstr "Перебираю файлы…"
 
-#: shell/ui/files.slint:187
+#: shell/ui/files.slint:200
 msgid "Pick a category"
 msgstr "Выберите раздел"
 
-#: shell/ui/files.slint:188
+#: shell/ui/files.slint:201
 msgid "Or open Internal storage to browse the folders"
 msgstr "Или откройте внутреннюю память и смотрите папки"
 
-#: shell/ui/files.slint:219 shell/ui/messages.slint:115 shell/ui/messages.slint:226
+#: shell/ui/files.slint:232 shell/ui/messages.slint:115 shell/ui/messages.slint:226
 msgid " selected"
 msgstr " выбрано"
 
-#: shell/ui/files.slint:224 shell/ui/keyboard.slint:214 shell/ui/messages.slint:120
+#: shell/ui/files.slint:237 shell/ui/keyboard.slint:214 shell/ui/messages.slint:120
 msgid "Select all"
 msgstr "Выбрать всё"
 
-#: shell/ui/files.slint:315
+#: shell/ui/files.slint:328
 msgid "Empty folder. Paste here, or open another one"
 msgstr "Пустая папка. Вставьте сюда или откройте другую"
 
-#: shell/ui/files.slint:315 shell/ui/mail.slint:249
+#: shell/ui/files.slint:328 shell/ui/mail.slint:249
 msgid "Nothing here"
 msgstr "Здесь пусто"
 
-#: shell/ui/files.slint:349 shell/ui/keyboard.slint:215 shell/ui/messages.slint:448
+#: shell/ui/files.slint:362 shell/ui/keyboard.slint:215 shell/ui/messages.slint:448
 msgid "Copy"
 msgstr "Копировать"
 
-#: shell/ui/files.slint:350
+#: shell/ui/files.slint:363
 msgid "Move"
 msgstr "Переместить"
 
-#: shell/ui/files.slint:351 shell/ui/files.slint:441 apps/code/ui/app.slint:557
+#: shell/ui/files.slint:364 shell/ui/files.slint:454 apps/code/ui/app.slint:557
 msgid "Rename"
 msgstr "Переименовать"
 
-#: shell/ui/files.slint:352 shell/ui/files.slint:431 shell/ui/messages.slint:176
+#: shell/ui/files.slint:365 shell/ui/files.slint:444 shell/ui/messages.slint:176
 msgid "Delete"
 msgstr "Удалить"
 
-#: shell/ui/files.slint:383
+#: shell/ui/files.slint:396
 msgid "Move "
 msgstr "Переместить "
 
-#: shell/ui/files.slint:383
+#: shell/ui/files.slint:396
 msgid "Copy "
 msgstr "Копировать "
 
-#: shell/ui/files.slint:383
+#: shell/ui/files.slint:396
 msgid " item"
 msgstr " объект"
 
-#: shell/ui/files.slint:383
+#: shell/ui/files.slint:396
 msgid " items"
 msgstr " объектов"
 
-#: shell/ui/files.slint:388
+#: shell/ui/files.slint:401
 msgid "Pick a folder"
 msgstr "Выберите папку"
 
-#: shell/ui/files.slint:388
+#: shell/ui/files.slint:401
 msgid "Open a folder first"
 msgstr "Сначала откройте папку"
 
-#: shell/ui/files.slint:402
+#: shell/ui/files.slint:415
 msgid "Paste here"
 msgstr "Вставить сюда"
 
-#: shell/ui/files.slint:420 shell/ui/files.slint:420 shell/ui/messages.slint:509
+#: shell/ui/files.slint:433 shell/ui/files.slint:433 shell/ui/messages.slint:509
 msgid "Delete "
 msgstr "Удалить "
 
-#: shell/ui/files.slint:420
+#: shell/ui/files.slint:433
 msgid " items?"
 msgstr " объектов?"
 
-#: shell/ui/files.slint:426 shell/ui/messages.slint:515
+#: shell/ui/files.slint:439 shell/ui/messages.slint:515
 msgid "This can't be undone"
 msgstr "Это не отменить"
 
-#: shell/ui/files.slint:436 apps/code/ui/app.slint:448 apps/code/ui/app.slint:582
+#: shell/ui/files.slint:449 apps/code/ui/app.slint:448 apps/code/ui/app.slint:582
 msgid "New folder"
 msgstr "Новая папка"
 
-#: shell/ui/files.slint:572
+#: shell/ui/files.slint:585
 msgid "No preview for this file type"
 msgstr "Для такого файла предпросмотра нет"
 
-#: shell/ui/files.slint:735 shell/ui/settings.slint:859 shell/ui/store.slint:35
+#: shell/ui/files.slint:748 shell/ui/settings.slint:859 shell/ui/store.slint:35
 msgid "Open"
 msgstr "Открыть"
 
-#: shell/ui/files.slint:738
+#: shell/ui/files.slint:751
 msgid "Updating…"
 msgstr "Обновляю…"
 
-#: shell/ui/files.slint:738 shell/src/controller.rs:2759
+#: shell/ui/files.slint:751 shell/src/controller.rs:2767
 msgid "Installing…"
 msgstr "Устанавливаю…"
 
-#: shell/ui/files.slint:738
+#: shell/ui/files.slint:751
 msgid "Try again"
 msgstr "Ещё раз"
 
@@ -810,63 +814,63 @@ msgstr "Чем phone занят, обновляется каждые неско�
 msgid "Cheip OS"
 msgstr "Cheip OS"
 
-#: shell/ui/main.slint:749
+#: shell/ui/main.slint:774
 msgid "Write an answer"
 msgstr "Напишите ответ"
 
-#: shell/ui/main.slint:959
+#: shell/ui/main.slint:984
 msgid "Power off"
 msgstr "Выключить"
 
-#: shell/ui/main.slint:960 shell/ui/screens.slint:2328
+#: shell/ui/main.slint:985 shell/ui/screens.slint:2363
 msgid "Restart"
 msgstr "Перезапустить"
 
-#: shell/ui/main.slint:961
+#: shell/ui/main.slint:986
 msgid "Lock"
 msgstr "Заблокировать"
 
-#: shell/ui/main.slint:962
+#: shell/ui/main.slint:987
 msgid "Screenshot"
 msgstr "Снимок экрана"
 
-#: shell/ui/main.slint:989
+#: shell/ui/main.slint:1014
 msgid "Restarting"
 msgstr "Перезапускаю"
 
-#: shell/ui/main.slint:989
+#: shell/ui/main.slint:1014
 msgid "Powering off"
 msgstr "Выключаю"
 
-#: shell/ui/main.slint:1008 shell/ui/screens.slint:2318 shell/ui/settings.slint:368
+#: shell/ui/main.slint:1033 shell/ui/screens.slint:2353 shell/ui/settings.slint:368
 msgid "Cheip OS "
 msgstr "Cheip OS "
 
-#: shell/ui/main.slint:1008
+#: shell/ui/main.slint:1033
 msgid " is ready"
 msgstr " готова"
 
-#: shell/ui/main.slint:1013
+#: shell/ui/main.slint:1038
 msgid "Restart the tablet to finish the update. Your apps and data stay as they are."
 msgstr "Перезапустите tablet, чтобы закончить обновление. Приложения и данные останутся как есть."
 
-#: shell/ui/main.slint:1013
+#: shell/ui/main.slint:1038
 msgid "Restart the phone to finish the update. Your apps and data stay as they are."
 msgstr "Перезапустите phone, чтобы закончить обновление. Приложения и данные останутся как есть."
 
-#: shell/ui/main.slint:1018
+#: shell/ui/main.slint:1043
 msgid "Later"
 msgstr "Позже"
 
-#: shell/ui/main.slint:1019 shell/ui/settings.slint:824
+#: shell/ui/main.slint:1044 shell/ui/settings.slint:824
 msgid "Restart now"
 msgstr "Перезапустить сейчас"
 
-#: shell/ui/main.slint:1041 shell/ui/screens.slint:964
+#: shell/ui/main.slint:1066 shell/ui/screens.slint:964
 msgid "Charging · "
 msgstr "Зарядка · "
 
-#: shell/ui/main.slint:1041 shell/ui/screens.slint:703 shell/ui/screens.slint:964
+#: shell/ui/main.slint:1066 shell/ui/screens.slint:703 shell/ui/screens.slint:964
 msgid "Charging"
 msgstr "Зарядка"
 
@@ -1530,87 +1534,87 @@ msgstr "Отпустите, чтобы положить на экран"
 msgid "Hold an app and drag it out"
 msgstr "Держите приложение и вытяните его"
 
-#: shell/ui/screens.slint:2006 shell/src/calendar.rs
+#: shell/ui/screens.slint:2008 shell/src/calendar.rs
 msgid "On"
 msgstr "Вкл"
 
-#: shell/ui/screens.slint:2006 shell/src/calendar.rs shell/src/ctl_settings.rs:345
+#: shell/ui/screens.slint:2008 shell/src/calendar.rs shell/src/ctl_settings.rs:345
 msgid "Off"
 msgstr "Выкл"
 
-#: shell/ui/screens.slint:2027
+#: shell/ui/screens.slint:2029
 msgid "Edit tiles"
 msgstr "Изменить плитки"
 
-#: shell/ui/screens.slint:2029
+#: shell/ui/screens.slint:2031
 msgid "Reset"
 msgstr "Сбросить"
 
-#: shell/ui/screens.slint:2038
+#: shell/ui/screens.slint:2040
 msgid "Hold and drag to move · tap − to remove"
 msgstr "Держите и тяните, чтобы двигать · нажмите −, чтобы убрать"
 
-#: shell/ui/screens.slint:2088
+#: shell/ui/screens.slint:2090
 msgid "Add tiles"
 msgstr "Добавить плитки"
 
-#: shell/ui/screens.slint:2091
+#: shell/ui/screens.slint:2093
 msgid "Every tile is in use"
 msgstr "Все плитки уже на месте"
 
-#: shell/ui/screens.slint:2264
+#: shell/ui/screens.slint:2299
 msgid "No notifications"
 msgstr "Уведомлений нет"
 
-#: shell/ui/screens.slint:2264 shell/ui/settings.slint:354 shell/src/ctl_settings.rs:788
+#: shell/ui/screens.slint:2299 shell/ui/settings.slint:354 shell/src/ctl_settings.rs:788
 msgid "Notifications"
 msgstr "Уведомления"
 
-#: shell/ui/screens.slint:2267 shell/ui/screens.slint:2703
+#: shell/ui/screens.slint:2302 shell/ui/screens.slint:2738
 msgid "Clear all"
 msgstr "Очистить всё"
 
-#: shell/ui/screens.slint:2277
+#: shell/ui/screens.slint:2312
 msgid "Timer paused"
 msgstr "Таймер на паузе"
 
-#: shell/ui/screens.slint:2290
+#: shell/ui/screens.slint:2325
 msgid "Stopwatch  "
 msgstr "Секундомер  "
 
-#: shell/ui/screens.slint:2295
+#: shell/ui/screens.slint:2330
 msgid "Next alarm  "
 msgstr "Ближайший будильник  "
 
-#: shell/ui/screens.slint:2328
+#: shell/ui/screens.slint:2363
 msgid "Check"
 msgstr "Проверить"
 
-#: shell/ui/screens.slint:2437 shell/ui/screens.slint:2697
+#: shell/ui/screens.slint:2472 shell/ui/screens.slint:2732
 msgid " MB"
 msgstr " МБ"
 
-#: shell/ui/screens.slint:2437
+#: shell/ui/screens.slint:2472
 msgid "Killed"
 msgstr "Закрыто"
 
-#: shell/ui/screens.slint:2437
+#: shell/ui/screens.slint:2472
 msgid "Built in"
 msgstr "Встроено"
 
-#: shell/ui/screens.slint:2633
+#: shell/ui/screens.slint:2668
 msgid "No recent apps"
 msgstr "Недавних приложений нет"
 
-#: shell/ui/screens.slint:2650
+#: shell/ui/screens.slint:2685
 msgid " MB freed"
 msgstr " МБ освобождено"
 
-#: shell/ui/screens.slint:2650
+#: shell/ui/screens.slint:2685
 msgid " MB used"
 msgstr " МБ занято"
 
-#: shell/ui/screens.slint:2697
+#: shell/ui/screens.slint:2732
 msgid "Swap "
 msgstr "Подкачка "
 
@@ -3982,91 +3986,91 @@ msgstr "Микрофон ничего не записал"
 msgid "Hold the microphone to record, let go to send"
 msgstr "Держите микрофон, чтобы записать, отпустите, чтобы отправить"
 
-#: shell/src/controller.rs:1353
+#: shell/src/controller.rs:1361
 msgid "%1 of %2 MB"
 msgstr ""
 
-#: shell/src/controller.rs:2407
+#: shell/src/controller.rs:2415
 msgid "All day"
 msgstr ""
 
-#: shell/src/controller.rs:2649 shell/src/controller.rs:2668 shell/src/controller.rs:2707
+#: shell/src/controller.rs:2657 shell/src/controller.rs:2676 shell/src/controller.rs:2715
 msgid "You're up to date"
 msgstr "Всё обновлено"
 
-#: shell/src/controller.rs:2709
+#: shell/src/controller.rs:2717
 msgid "Server unreachable"
 msgstr "Сервер недоступен"
 
-#: shell/src/controller.rs:2733 shell/src/controller.rs:2800
+#: shell/src/controller.rs:2741 shell/src/controller.rs:2808
 msgid "Installed, restart to finish"
 msgstr "Установлено, перезагрузите для завершения"
 
-#: shell/src/controller.rs:2736 shell/src/ctl_store.rs:849
+#: shell/src/controller.rs:2744 shell/src/ctl_store.rs:849
 msgid "Downloading…"
 msgstr "Скачиваю…"
 
-#: shell/src/controller.rs:2802
+#: shell/src/controller.rs:2810
 msgid "Install failed, try again"
 msgstr "Не удалось установить, попробуйте ещё раз"
 
-#: shell/src/controller.rs:3230
+#: shell/src/controller.rs:3238
 msgid "Tap Check to look for updates"
 msgstr "Нажмите «Проверить», чтобы найти обновления"
 
-#: shell/src/controller.rs:748
+#: shell/src/controller.rs:756
 msgid "Couldn't take a screenshot"
 msgstr "Снимок экрана не вышел"
 
-#: shell/src/controller.rs:776
+#: shell/src/controller.rs:784
 msgid "Couldn't save the screenshot"
 msgstr "Снимок экрана не сохранился"
 
-#: shell/src/controller.rs:1774
+#: shell/src/controller.rs:1782
 msgid "Charging: Battery Saver off"
 msgstr "Зарядка: экономия выключена"
 
-#: shell/src/controller.rs:2787
+#: shell/src/controller.rs:2795
 msgid "Apps updated. The screen comes back in a moment"
 msgstr "Приложения обновлены. Экран вернётся через миг"
 
-#: shell/src/controller.rs:2920
+#: shell/src/controller.rs:2928
 msgid "The screen comes back in a moment with the new size"
 msgstr "Экран вернётся через миг с новым размером"
 
-#: shell/src/controller.rs:3406
+#: shell/src/controller.rs:3414
 msgid "Could not change it"
 msgstr "Изменить не вышло"
 
-#: shell/src/controller.rs:3414
+#: shell/src/controller.rs:3422
 msgid "Android is not part of this system image"
 msgstr "Android нет в этой сборке системы"
 
-#: shell/src/controller.rs:3419
+#: shell/src/controller.rs:3427
 msgid "Android is busy, wait a moment"
 msgstr "Android занят, подождите"
 
-#: shell/src/controller.rs:3424
+#: shell/src/controller.rs:3432
 msgid "Downloading Android, about 600 MB. Follow it in the notifications"
 msgstr "Скачиваю Android, около 600 МБ. Следите в уведомлениях"
 
-#: shell/src/controller.rs:3434
+#: shell/src/controller.rs:3442
 msgid "Starting Android"
 msgstr "Запускаю Android"
 
-#: shell/src/controller.rs:3711
+#: shell/src/controller.rs:3719
 msgid "Three at most: take one off first"
 msgstr "Больше трёх нельзя: сначала уберите один"
 
-#: shell/src/controller.rs:3763
+#: shell/src/controller.rs:3771
 msgid "Add the app from the Store first"
 msgstr "Сначала поставьте приложение из магазина"
 
-#: shell/src/controller.rs:4089
+#: shell/src/controller.rs:4097
 msgid "Give the event a title"
 msgstr "Дайте событию название"
 
-#: shell/src/controller.rs:4113
+#: shell/src/controller.rs:4121
 msgid "Event deleted"
 msgstr "Событие удалено"
 
@@ -4354,7 +4358,7 @@ msgstr "Не больше 3 приложений: сначала уберите 
 msgid "Detox on. To leave, hold the button at the bottom"
 msgstr "Детокс включён. Чтобы выйти, держите кнопку внизу"
 
-#: shell/src/ctl_files.rs:671
+#: shell/src/ctl_files.rs:687
 msgid "That name can't be used"
 msgstr "Такое имя не подойдёт"
 

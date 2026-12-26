@@ -30,6 +30,8 @@ jobs:
           persist-credentials: false
       - name: SIM PIN, carriers and SMS, with a pretend modem
         run: python3 devices/samsung-j5y17lte/tests/test-modemd.py
+      - name: Which microSD card is mounted, with pretend cards
+        run: sh scripts/test-sdcard.sh
       - name: Libraries for the shell
         run: |
           sudo apt-get update -qq

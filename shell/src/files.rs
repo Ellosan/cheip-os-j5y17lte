@@ -34,6 +34,21 @@ pub fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
 }
 
+/// Where cheip-sdcard mounts the microSD card
+const SD_CARD: &str = "/media/sdcard";
+
+/// The microSD card's folder, when a card is in the phone
+pub fn sd_card() -> Option<PathBuf> {
+    #[cfg(target_arch = "wasm32")]
+    return None;
+    #[cfg(not(target_arch = "wasm32"))]
+    has_mount(&fs::read_to_string("/proc/mounts").ok()?, SD_CARD).then(|| PathBuf::from(SD_CARD))
+}
+
+fn has_mount(mounts: &str, at: &str) -> bool {
+    mounts.lines().any(|l| l.split(' ').nth(1) == Some(at))
+}
+
 /// Radici consentite: home e /media (schede SD)
 pub fn allowed(p: &Path) -> bool {
     #[cfg(target_arch = "wasm32")]
@@ -394,6 +409,14 @@ fn disk_usage_native(p: &Path) -> Option<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_only_when_mounted() {
+        let m = "/dev/loop0p2 / ext4 rw 0 0\n/dev/mmcblk2p1 /media/sdcard vfat rw 0 0\n";
+        assert!(has_mount(m, SD_CARD));
+        assert!(!has_mount("/dev/loop0p2 / ext4 rw 0 0\n", SD_CARD));
+        assert!(!has_mount("x /media/sdcard2 vfat rw 0 0\n", SD_CARD));
+    }
 
     #[test]
     fn listing_and_ops() {

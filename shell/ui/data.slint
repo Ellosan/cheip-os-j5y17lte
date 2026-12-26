@@ -1014,6 +1014,10 @@ export global Files {
     callback open-home();
     callback open-category(string);
     callback open-storage();
+    // the microSD card, when one is in the phone
+    in property <bool> card: false;
+    in property <string> card-storage: "";
+    callback open-card();
     callback open(int);
     callback up();
     callback mkdir(string);

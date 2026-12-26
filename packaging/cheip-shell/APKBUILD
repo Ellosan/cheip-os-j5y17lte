@@ -89,6 +89,7 @@ package() {
 	# WCN3620 WLAN NV (linux-firmware qcom/apq8016/WCNSS_qcom_wlan_nv_sbc.bin)
 	install -Dm644 firmware/WCNSS_qcom_wlan_nv_wcn3620.bin "$pkgdir"/usr/share/cheip/wlan/WCNSS_qcom_wlan_nv.bin
 	install -Dm755 system/cheip-firmware.initd "$pkgdir"/etc/init.d/cheip-firmware
+	install -Dm755 system/cheip-sdcard "$pkgdir"/usr/libexec/cheip/cheip-sdcard
 	install -Dm755 system/cheip-usb "$pkgdir"/usr/libexec/cheip/cheip-usb
 	install -Dm755 system/cheip-usb.initd "$pkgdir"/etc/init.d/cheip-usb
 	install -Dm755 system/cheip-gpu "$pkgdir"/usr/libexec/cheip/cheip-gpu

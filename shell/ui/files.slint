@@ -126,6 +126,8 @@ export component FilesApp inherits Rectangle {
     property <length> bottom-pad: (Files.audio-active ? 92px : 24px) + (root.selecting || root.clipping ? 72px : 0px);
     // landscape and tablets: storage and categories in a column on the
     // left, the open category or folder on the right
+    // room for the microSD card, under the internal storage
+    property <length> card-h: Files.card ? 74px : 0px;
     property <bool> wide: root.width >= 540px && root.width > root.height * 1.05;
     property <length> lx: root.wide ? floor(min(300px, root.width * 0.34) / 1px) * 1px : 0px;
     property <length> cw: root.width - root.lx;
@@ -138,7 +140,7 @@ export component FilesApp inherits Rectangle {
     // ---------- Home di Files ----------
     if Files.view == "home" || root.wide: Flickable {
         x: 0; y: 0; width: root.wide ? root.lx : root.width; height: root.height;
-        viewport-height: max(self.height, (root.wide ? 230px + Files.categories.length * 62px : 238px + ceil(Files.categories.length / 2) * 82px) + 24px);
+        viewport-height: max(self.height, (root.wide ? 230px + Files.categories.length * 62px : 238px + ceil(Files.categories.length / 2) * 82px) + root.card-h + 24px);
         Title { x: 16px; y: 34px; text: @tr("Files"); }
         AppGear { x: parent.width - 60px; y: 36px; app: "files"; }
         Card {
@@ -156,10 +158,21 @@ export component FilesApp inherits Rectangle {
             }
             sta := TouchArea { clicked => { Files.open-storage(); } }
         }
-        Text { x: 16px; y: 210px; text: @tr("Categories"); color: Theme.muted; font-family: Theme.body; font-size: 13px; font-weight: 600; }
+        if Files.card: Card {
+            x: 16px; y: 200px; width: parent.width - 32px; height: 62px;
+            background: sda.pressed ? Theme.raised : Theme.bg;
+            Rectangle {
+                x: 16px; y: 11px; width: 40px; height: 40px; border-radius: 20px; background: Theme.raised;
+                Icon { d: Icons.sd-card; size: 18px; }
+            }
+            Text { x: 68px; y: 12px; width: parent.width - 76px; overflow: elide; text: @tr("microSD card"); color: Theme.text; font-family: Theme.body; font-size: 15px; font-weight: 600; }
+            Text { x: 68px; y: 33px; width: parent.width - 76px; overflow: elide; text: Files.card-storage; color: Theme.muted; font-family: Theme.body; font-size: 12px; }
+            sda := TouchArea { clicked => { Files.open-card(); } }
+        }
+        Text { x: 16px; y: 210px + root.card-h; text: @tr("Categories"); color: Theme.muted; font-family: Theme.body; font-size: 13px; font-weight: 600; }
         for c[i] in Files.categories: Rectangle {
             x: root.wide ? 16px : 16px + mod(i, 2) * (root.cell2 + 10px);
-            y: root.wide ? 230px + i * 62px : 238px + floor(i / 2) * 82px;
+            y: root.card-h + (root.wide ? 230px + i * 62px : 238px + floor(i / 2) * 82px);
             width: root.wide ? parent.width - 32px : root.cell2; height: root.wide ? 56px : 72px;
             property <bool> on: root.wide && Files.view == c.id;
             border-radius: 18px; background: cta.pressed ? Theme.container-highest : self.on ? Theme.secondary-container : Theme.raised;
@@ -173,7 +186,7 @@ export component FilesApp inherits Rectangle {
             cta := TouchArea { clicked => { Files.open-category(c.id); } }
         }
         if Files.scanning && !root.wide: Text {
-            x: 16px; y: 490px; text: @tr("Indexing files…"); color: Theme.faint; font-family: Theme.body; font-size: 12px;
+            x: 16px; y: 490px + root.card-h; text: @tr("Indexing files…"); color: Theme.faint; font-family: Theme.body; font-size: 12px;
         }
     }
 

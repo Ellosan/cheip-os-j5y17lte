@@ -1,0 +1,57 @@
+#!/bin/sh
+# Cheip OS microSD card: shows up in Files at /media/sdcard.
+# udev calls this when a card or one of its partitions comes or goes
+# (90-cheip.rules). It looks at what is there now, so calling it again is
+# always safe. A card that holds Cheip OS itself (pmOS_boot, pmOS_root) is
+# never touched, nor is a file system Android and Windows do not use for cards.
+# CHEIP_SYS and CHEIP_DEV: for the test (scripts/test-sdcard.sh).
+SYS=${CHEIP_SYS:-/sys/block}
+DEV=${CHEIP_DEV:-/dev}
+AT=/media/sdcard
+
+mounted() { awk -v at="$AT" '$2 == at {d = $1} END {print d}' /proc/mounts; }
+tag() { blkid "$1" 2>/dev/null | sed -n "s/.* $2=\"\([^\"]*\)\".*/\1/p"; }
+
+# the first partition of a card that a phone can use
+find_card() {
+	for disk in "$SYS"/mmcblk*; do
+		[ "$(cat "$disk/device/type" 2>/dev/null)" = SD ] || continue
+		name=${disk##*/}
+		found=
+		# a card without partitions is a file system as a whole
+		for part in "$disk/$name"p* "$disk"; do
+			[ -e "$part" ] || continue
+			node="$DEV/${part##*/}"
+			case "$(tag "$node" LABEL)" in pmOS_*) continue 2 ;; esac
+			case "$(tag "$node" TYPE)" in
+			vfat | exfat) [ -n "$found" ] || found="$node" ;;
+			esac
+		done
+		[ -z "$found" ] || { echo "$found"; return; }
+	done
+}
+
+# only say which partition it would be
+[ "${1:-}" != find ] || { find_card; exit 0; }
+
+exec 9>/run/cheip-sdcard.lock
+flock 9
+
+now=$(mounted)
+if [ -n "$now" ]; then
+	# still in the phone: nothing to do
+	[ -e "$now" ] && [ -e "/sys/class/block/${now##*/}" ] && exit 0
+	umount -l "$AT"
+fi
+card=$(find_card)
+[ -n "$card" ] || { rmdir "$AT" 2>/dev/null; exit 0; }
+
+# the user the shell runs as (same rule as cheip-usb)
+U=$(sed -n 's/^cheip_user="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /etc/conf.d/cheip-shell 2>/dev/null)
+[ -n "$U" ] || U=$(getent group wheel | cut -d: -f4 | tr ',' '\n' | grep -v '^root$' | head -n 1)
+opts="nosuid,nodev,noexec,noatime,uid=$(id -u "$U" 2>/dev/null || echo 10000),gid=$(id -g "$U" 2>/dev/null || echo 10000),fmask=0133,dmask=0022"
+type=$(tag "$card" TYPE)
+# FAT: write soon after the last change, a card can be pulled out any time
+[ "$type" = vfat ] && opts="$opts,flush,utf8"
+mkdir -p "$AT"
+mount -t "$type" -o "$opts" "$card" "$AT" || { rmdir "$AT" 2>/dev/null; exit 1; }

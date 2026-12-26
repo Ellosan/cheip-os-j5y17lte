@@ -16,3 +16,6 @@ SUBSYSTEM=="net", DRIVERS=="bam-dmux", ENV{ID_MM_PHYSDEV_UID}="qcom-soc"
 # runs as the phone's user (in the video group), not root
 SUBSYSTEM=="dma_heap", GROUP="video", MODE="0660"
 KERNEL=="udmabuf", GROUP="video", MODE="0660"
+
+# microSD card: in Files at /media/sdcard
+ACTION=="add|change|remove", SUBSYSTEM=="block", KERNEL=="mmcblk*", RUN+="/usr/libexec/cheip/cheip-sdcard"
