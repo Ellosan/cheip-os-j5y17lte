@@ -52,7 +52,7 @@ NORMAL_CALL, SOS_CALL = 0x0100, 0x0700
 LINE = {1: "active", 2: "held", 3: "dialing", 4: "ringing-out", 5: "ringing-in", 6: "waiting"}
 # How the modem calls where the voice goes, and whose volume that is
 PATHS = {"earpiece": (0, 0), "headset": (1, 2), "speaker": (2, 1), "headphones": (5, 2)}
-DROP_WAITING, END_AND_RESUME, SWAP = 1, 2, 4
+DROP_WAITING, END_AND_RESUME, END_ONE, SWAP = 1, 2, 3, 4
 
 PROVIDERS = "/usr/share/mobile-broadband-provider-info/serviceproviders.xml"
 
@@ -174,7 +174,11 @@ class Voice:
             return self.dial(str(o.get("number", "")))
         if what == "hangup":
             return self.hangup()
-        if what == "answer":
+        if what == "decline":
+            if not any(l["state"] == "waiting" for l in self.lines):
+                return self.hangup()
+            self.manage(DROP_WAITING)
+        elif what == "answer":
             if any(l["state"] == "waiting" for l in self.lines):
                 self.manage(SWAP)
             elif any(l["state"] == "ringing-in" for l in self.lines):
@@ -259,14 +263,16 @@ class Voice:
         self.list_next = time.monotonic() + LIST_EVERY
 
     def hangup(self):
-        waiting = [l for l in self.lines if l["state"] == "waiting"]
+        """The call one is in; one that waits goes on ringing."""
+        waiting = any(l["state"] == "waiting" for l in self.lines)
         if not (self.lines or self.placing or self.sos):
             return "no-call"
         self.sos = None
         if not (self.lines or self.placing):
             return ""
         if waiting:
-            self.manage(DROP_WAITING)
+            mine = [l for l in self.lines if l["state"] not in ("waiting", "held")] or self.lines
+            self.manage(END_ONE, mine[0]["id"])
         elif any(l["state"] == "held" for l in self.lines) and len(self.lines) > 1:
             self.manage(END_AND_RESUME)
         else:
@@ -275,8 +281,8 @@ class Voice:
                 self.placing, self.cancelled = None, time.monotonic() + PLACE_TIME
         return ""
 
-    def manage(self, how):
-        self.modem.ask(0x0c07, SET, struct.pack("<BBB82s", how, 0xff, 0, b""))
+    def manage(self, how, ident=0xff):
+        self.modem.ask(0x0c07, SET, struct.pack("<BBB82s", how, ident, 0, b""))
 
     # --- what the modem says
 

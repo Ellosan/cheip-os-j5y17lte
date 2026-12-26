@@ -544,7 +544,10 @@ export component SettingsApp inherits Rectangle {
         title: @tr("Keyboard");
         Header { text: @tr("Typing"); }
         SwitchItem { first: true; label: @tr("Vibrate on keypress"); detail: @tr("A light tick on every key"); on: Sys.kbd-vibrate; toggled(v) => { Sys.pref("kbd_vibrate", v ? 1 : 0); } }
-        SwitchItem { last: true; label: @tr("Popup on keypress"); detail: @tr("Show the letter above your finger"); on: Kbd.preview; toggled(v) => { Sys.pref("kbd_preview", v ? 1 : 0); } }
+        SwitchItem { label: @tr("Popup on keypress"); detail: @tr("Show the letter above your finger"); on: Kbd.preview; toggled(v) => { Sys.pref("kbd_preview", v ? 1 : 0); } }
+        SwitchItem { last: true; label: @tr("Automatic capitals"); detail: @tr("After a full stop. Tap shift twice for capitals only"); on: Kbd.auto-caps; toggled(v) => { Sys.pref("kbd_autocaps", v ? 1 : 0); } }
+        Header { text: @tr("Languages"); }
+        SwitchItem { first: true; last: true; label: @tr("Greek"); detail: @tr("The globe key changes the letters. Hold a vowel for its accents"); on: Kbd.greek-on; toggled(v) => { Sys.pref("kbd_greek", v ? 1 : 0); } }
     }
 
     if root.live == "display": Page {

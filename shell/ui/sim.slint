@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
-import { SimG, Shell } from "data.slint";
+import { SimG, Shell, Phone } from "data.slint";
 import { Icons } from "icons.slint";
-import { Icon } from "components.slint";
+import { Icon, PillButton } from "components.slint";
 
 // SIM PIN (or PUK and a new PIN): digits on a big pad, as on Android. Skip
 // leaves the phone usable without the mobile network
@@ -70,9 +70,14 @@ export component SimPinScreen inherits Rectangle {
     }
     // without the PIN: no calls or data, everything else works
     Rectangle {
-        x: (root.hw - 140px) / 2; y: root.land ? root.height / 2 + 40px : root.height - 72px; width: 140px; height: 48px; border-radius: 24px;
+        x: root.hw / 2 - 156px; y: root.land ? root.height / 2 + 40px : root.height - 72px; width: 100px; height: 48px; border-radius: 24px;
         background: sk.pressed ? Theme.state-pressed : transparent;
         Text { text: @tr("Skip"); color: Theme.primary; font-family: Theme.body; font-size: 16px; font-weight: 600; }
         sk := TouchArea { clicked => { SimG.skip(); } }
+    }
+    PillButton {
+        x: root.hw / 2 - 40px; y: root.land ? root.height / 2 + 40px : root.height - 72px; height: 48px;
+        label: @tr("Emergency call"); icon: Icons.phone; active: true;
+        clicked => { Phone.sos-show(); }
     }
 }

@@ -3,7 +3,7 @@
 maintainer="Ellosan <Ellosan@users.noreply.github.com>"
 pkgname=device-samsung-j5y17lte
 pkgdesc="Samsung Galaxy J5 (2017) (SM-J530F)"
-pkgver=10
+pkgver=11
 pkgrel=0
 url="https://github.com/Ellosan/cheip-os-j5y17lte"
 license="MIT AND GPL-2.0-only"
@@ -30,6 +30,7 @@ makedepends="devicepkg-dev"
 source="
 	deviceinfo
 	cheip-shell.env
+	cheip-update.json
 	j5-offcharge
 	j5-offcharge.initd
 	j5-audio-defaults
@@ -49,6 +50,8 @@ package() {
 	# Cheip OS: keep its renderer choice away from the Lumia display code
 	install -Dm644 "$srcdir"/cheip-shell.env "$pkgdir"/var/lib/cheip/shell.env
 	touch "$pkgdir"/var/lib/cheip/gpu-ui-off
+	# updates of this port only: the main project's do not know this phone
+	install -Dm644 "$srcdir"/cheip-update.json "$pkgdir"/usr/share/cheip/update.json
 
 	# plugged in while off: the battery on screen, nothing else starts
 	install -Dm755 "$srcdir"/j5-offcharge "$pkgdir"/usr/libexec/j5-offcharge
@@ -67,10 +70,11 @@ package() {
 sha512sums="
 df6409b4aca359d1fa0d779f44f9f339f0a4aa03565a067f03d22ffa998a90d4fddd052b0c59ac68ce3049ff56f409ffcc86d435a024de860a908dc98a4be367  deviceinfo
 64ff386167dbea995fe1e4760a73b432a0b77d4e3a7430ae1c4f9ba4f7192cd7962b73ad9644a58726f46ecf39ea6537f7d9fbedbc8a983110fa5c7334a6f02f  cheip-shell.env
+29e7dbc9ca84a9f3c8142e9200bbb4fb119b894471064a6d0ca816f2e09e2db55b90b414665456ca6df44dfad1a314a20c6489867048dcaf364abb9479de52c6  cheip-update.json
 00aaaa08705f4fe8fdbd595b23007ac7cfe2e8e1d66a4078eb64b8e742ccdfdc2ef17e8a8da41c9dad91c8e148b6ef9f96f7512d629a2bf6c42817f1ebfb1084  j5-offcharge
 b9dc59fb1c564a2534dc6edee433d953301abc1d9fc887ce047f832a6b0f7f949952cebc0521fcab8ef38e1c049bdbcc194a4ab91713325a3fdf2c42bbc6882a  j5-offcharge.initd
 9a06c04510f10445bb24b35e7088204e365cbb62d2be2efee93afa56a131823d72b6df8fe8f2ad68379a8532e83667c860e5e8bfb8aec328dfb8ba9536a52ddf  j5-audio-defaults
-56264d7938636aea92806080143b0952559671504962362ed12c78f1adf3fc4b87b66ef17ed024530a2e53addb1aff3a2ef8593b41f326dc61799b9dd8af0bf6  j5-modemd
+eae77f68dcb365818d8ce1b94de921a74f0f52ed97a36178679fdf2cd5720cf40d3d07fc2ec3a9e72f244118325eb0ce2b7e1c29579aa78d1aa8d6ee7eda3002  j5-modemd
 443d3a38e8c115ba992b3ac6fde5eaeff1bc4c5207c31dfcc5ac1c107574e153132b9e497485e5d4c50e3a7fc3991fd6628763ba77c612138b9d8dd696a2aadb  j5-modemd.initd
 2a551c3c48fa17053f526709ae4b12ccadd5c93b421ef10bcef6a3162c97b2575f2f8549287a550e9dc47c4db7fe4d12030d1a59cb5c3ad34c7d2c032e5341c8  90-j5-audio.rules
 0aae7bc2d8d23091a17db21f714711bb6ecbe4b5a8d22ca3e255906dc972be6cbe8ed414dc826b2ac97d665ae7ed08323a684ca7787d1227c7be8705e5cb25af  60-j5-audio.conf

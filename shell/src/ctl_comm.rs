@@ -303,24 +303,29 @@ pub fn push(ui: &AppWindow, st: &State) {
 
 fn show_call(ui: &AppWindow, st: &mut State) {
     let ringing_now = st.call.as_ref().map(|c| c.incoming && c.answered_at.is_none()).unwrap_or(false);
-    if ringing_now {
+    if ringing_now && !st.call.as_ref().is_some_and(|c| c.silenced) {
         crate::controller::start_ring(st);
     } else {
         crate::controller::stop_ring(st);
     }
     let p = ui.global::<Phone>();
+    if ringing_now && st.live && !p.get_incoming() {
+        // the screen on, to answer (once this borrow of the state is over)
+        slint::Timer::single_shot(std::time::Duration::ZERO, crate::controller::wake_screen);
+    }
     // call audio from the moment we dial or answer (the ringback tone of an
     // outgoing call comes from the network, through the same path)
     if st.live && st.call.is_some() && !ringing_now && !st.voice_on {
         st.voice_on = true;
         let speaker = p.get_call_speaker();
         std::thread::spawn(move || crate::voice::start(speaker));
+        crate::ear::begin(speaker);
     }
     match &st.call {
         Some(c) => {
             let name = name_or_number(st, &c.number);
-            p.set_call_initial(initial(&name));
-            p.set_call_name(name.into());
+            p.set_call_initial(if c.sos { "!".into() } else { initial(&name) });
+            p.set_call_name(if c.sos { crate::i18n::tr("Emergency call").into() } else { name.into() });
             p.set_call_number(c.number.clone().into());
             let ringing = c.incoming && c.answered_at.is_none();
             p.set_incoming(ringing);
@@ -332,13 +337,27 @@ fn show_call(ui: &AppWindow, st: &mut State) {
                 }
                 None => p.set_call_time("".into()),
             }
-            if !st.modem_ok && st.live {
-                p.set_call_state("Modem not available".into());
+            if crate::calls::here() {
+                let text = match c.state.as_str() {
+                    "ringing-out" => "Ringing…",
+                    "dialing" if c.sos && !NETWORK.with(|n| n.get()) => "Looking for any mobile network…",
+                    "ending" => "Ending the call…",
+                    _ => "Calling…",
+                };
+                p.set_call_state(crate::i18n::tr(text).into());
+                p.set_call_held(c.state == "held");
+            } else if !st.modem_ok && st.live {
+                p.set_call_state(crate::i18n::tr("Modem not available").into());
             } else if c.answered_at.is_none() && !c.incoming {
-                p.set_call_state("Calling…".into());
+                p.set_call_state(crate::i18n::tr("Calling…").into());
             }
+            // the other line: one that waits, or one on hold
+            let other = st.lines.iter().find(|l| !l.blocked && l.path != c.path);
+            p.set_other_name(other.map(|l| name_or_number(st, &l.number)).unwrap_or_default().into());
+            p.set_other_waiting(other.is_some_and(|l| l.state == "waiting"));
         }
         None => {
+            p.set_other_name("".into());
             p.set_incoming(false);
             p.set_in_call(false);
         }
@@ -348,9 +367,11 @@ fn show_call(ui: &AppWindow, st: &mut State) {
 /// Fine chiamata: registro, eventuale notifica di chiamata persa
 fn end_call(ui: &AppWindow, st: &mut State) {
     let Some(c) = st.call.take() else { return };
+    log_ended(ui, st, &c);
     if st.voice_on {
         st.voice_on = false;
         std::thread::spawn(crate::voice::stop);
+        crate::ear::end();
     }
     let p = ui.global::<Phone>();
     p.set_call_pad(false);
@@ -364,7 +385,13 @@ fn end_call(ui: &AppWindow, st: &mut State) {
     p.set_call_muted(false);
     p.set_call_speaker(false);
     p.set_call_held(false);
-    if !c.number.is_empty() && (st.modem_ok || !st.live) {
+    show_call(ui, st);
+    push_phone(ui, st);
+}
+
+/// The line in Recents, and the notification if nobody answered
+fn log_ended(ui: &AppWindow, st: &mut State, c: &CallState) {
+    if !c.number.is_empty() && !c.blocked && (st.modem_ok || !st.live || !c.path.is_empty()) {
         let (dir, secs) = match (c.incoming, c.answered_at) {
             (true, None) => ("missed", 0),
             (true, Some(t)) => ("in", now_ts() - t),
@@ -379,8 +406,98 @@ fn end_call(ui: &AppWindow, st: &mut State) {
             crate::controller::post(ui, st, "phone", "Missed call", &who, crate::feedback::Sound::Notification);
         }
     }
-    show_call(ui, st);
-    push_phone(ui, st);
+}
+
+thread_local! {
+    /// The phone is on its operator's network (its own call service says so)
+    static NETWORK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What the phone's own call service says, at every change (calls.rs)
+fn from_service(ui: &AppWindow, st: &mut State, now: crate::calls::Now) {
+    use serde_json::json;
+    NETWORK.with(|n| n.set(now.network));
+    // dialled here, not yet known there
+    let pending = st.call.as_ref().is_some_and(|c| c.path.is_empty());
+    if pending && now.calls.is_empty() && now.failed.is_empty() {
+        return;
+    }
+    if pending && st.lines.is_empty() {
+        st.lines.extend(st.call.clone());
+    }
+    let before = st.lines.len();
+    let ended = crate::calls::merge(&mut st.lines, &now.calls, now_ts());
+    for c in &ended {
+        log_ended(ui, st, c);
+    }
+    let mut blocked = vec![];
+    for i in 0..st.lines.len() {
+        let l = &st.lines[i];
+        if !l.blocked && matches!(l.state.as_str(), "ringing-in" | "waiting") && st.store.is_blocked(&l.number) {
+            blocked.push(l.number.clone());
+            st.lines[i].blocked = true;
+        }
+    }
+    for number in blocked {
+        std::thread::spawn(|| crate::calls::order(json!({"do": "decline"})));
+        log_blocked(ui, st, &number);
+    }
+    if st.lines.len() > before.max(1) && st.lines.iter().any(|l| l.state == "waiting" && !l.blocked) {
+        // a short buzz: ringing would cover the voice
+        crate::feedback::vibrate(500);
+    }
+    match crate::calls::main_line(&st.lines) {
+        Some(i) => {
+            st.call = Some(st.lines[i].clone());
+            show_call(ui, st);
+        }
+        None => {
+            // its line is in Recents already: only the screen and the sound
+            if let Some(c) = st.call.as_mut() {
+                c.number.clear();
+            }
+            end_call(ui, st);
+            push_phone(ui, st);
+        }
+    }
+    if !ended.is_empty() && !now.failed.is_empty() {
+        let why = crate::calls::why(&now.failed);
+        if !why.is_empty() {
+            crate::controller::toast(ui, why);
+        }
+    }
+}
+
+/// An order to the phone's own call service, off the interface thread. When
+/// it cannot be done the reason is shown; `last`: and no call is left there
+fn order(o: serde_json::Value, last: bool) {
+    std::thread::spawn(move || {
+        let e = crate::calls::order(o);
+        if e.is_empty() {
+            return;
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            let (Some(ui), Some(st)) = (crate::controller::ui_handle(), crate::controller::shared()) else { return };
+            let mut s = st.borrow_mut();
+            if last {
+                s.lines.clear();
+                end_call(&ui, &mut s);
+            }
+            let why = crate::calls::why(&e);
+            if !why.is_empty() {
+                crate::controller::toast(&ui, why);
+            }
+        });
+    });
+}
+
+/// Emergency numbers of the country the phone is in now
+pub fn push_emergency(ui: &AppWindow, cc: &str) {
+    let v: Vec<crate::SosRow> = crate::calls::emergency(cc)
+        .iter()
+        .map(|(n, what)| crate::SosRow { number: (*n).into(), what: crate::i18n::tr(what).into() })
+        .collect();
+    ui.global::<Phone>().set_sos(model(v));
 }
 
 fn store_incoming(ui: &AppWindow, st: &mut State, list: Vec<modem::Sms>) {
@@ -451,6 +568,46 @@ fn push_countries(ui: &AppWindow, q: &str) {
         .map(|(cc, n, d)| crate::CountryRow { cc: (*cc).into(), name: (*n).into(), dial: (*d).into() })
         .collect();
     ui.global::<Phone>().set_countries(crate::controller::model(v));
+}
+
+/// Contacts from .vcf files, read off the interface thread
+pub fn import_contacts(files: Vec<String>) {
+    std::thread::spawn(move || {
+        // a file with every contact's picture can be large, never this large
+        let new: Vec<_> = files
+            .iter()
+            .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.len() < 64 << 20))
+            .filter_map(|f| std::fs::read(f).ok())
+            .flat_map(|b| crate::vcard::read(&String::from_utf8_lossy(&b)))
+            .collect();
+        let _ = slint::invoke_from_event_loop(move || {
+            let (Some(ui), Some(st)) = (crate::controller::ui_handle(), crate::controller::shared()) else { return };
+            if new.is_empty() {
+                crate::controller::toast(&ui, "No contacts in this file");
+                return;
+            }
+            let mut s = st.borrow_mut();
+            let (added, changed) = crate::vcard::merge(&mut s.store.data.contacts, new);
+            s.store.save();
+            push(&ui, &s);
+            let text = match (added, changed) {
+                (0, 0) => crate::i18n::tr("These contacts are already here"),
+                (0, n) => format!("{}: {n}", crate::i18n::tr("Contacts updated")),
+                (n, _) => format!("{}: {n}", crate::i18n::tr("Contacts added")),
+            };
+            crate::controller::toast(&ui, &text);
+        });
+    });
+}
+
+/// Every contact into Documents/Contacts.vcf, for another phone or as a copy
+fn export_contacts(st: &State) {
+    let text = crate::vcard::write(&st.store.data.contacts);
+    std::thread::spawn(move || {
+        let dir = crate::files::home().join("Documents");
+        let done = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join("Contacts.vcf"), text));
+        crate::controller::toast_any(if done.is_ok() { "Saved in Documents as Contacts.vcf" } else { "Couldn't save the contacts" });
+    });
 }
 
 pub fn wire(ui: &AppWindow, st: &Shared) {
@@ -603,12 +760,17 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     p.on_set_speaker(with!(ui, st, |ui, s, on| {
         ui.global::<Phone>().set_call_speaker(on);
         if s.live {
+            crate::ear::aloud(on);
             std::thread::spawn(move || modem::set_speaker(on));
         }
     }));
     p.on_set_hold(with!(ui, st, |ui, s, on| {
         let has_path = s.call.as_ref().is_some_and(|c| !c.path.is_empty());
         ui.global::<Phone>().set_call_held(on);
+        if s.live && crate::calls::here() {
+            order(serde_json::json!({"do": "hold"}), false);
+            return;
+        }
         if s.live && has_path {
             // the active call goes on hold; the same command brings it back
             std::thread::spawn(modem::hold_swap);
@@ -619,7 +781,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             return;
         }
         s.call = Some(CallState { number: number.to_string(), started_at: now_ts(), ..Default::default() });
-        if s.live && s.modem_ok {
+        if s.live && crate::calls::here() {
+            order(serde_json::json!({"do": "dial", "number": number.as_str()}), true);
+        } else if s.live && s.modem_ok {
             let path = modem::dial(&number).unwrap_or_default();
             if let Some(c) = s.call.as_mut() {
                 c.path = path;
@@ -633,7 +797,31 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         ui.global::<Phone>().set_dial("".into());
         show_call(&ui, &mut s);
     }));
+    let w = ui.as_weak();
+    p.on_sos_show(move || {
+        if let Some(ui) = w.upgrade() {
+            push_emergency(&ui, crate::dial::home().map(|(cc, _)| cc).unwrap_or(""));
+            ui.global::<Phone>().set_sos_open(true);
+        }
+    });
+    let w = ui.as_weak();
+    p.on_import_contacts(move || {
+        let Some(ui) = w.upgrade() else { return };
+        crate::ctl_pick::ask(&ui, &crate::i18n::tr("Contacts file (.vcf)"), false, true, "Downloads", |files| {
+            if let Some(f) = files.filter(|f| !f.is_empty()) {
+                import_contacts(f);
+            }
+        });
+    });
+    p.on_export_contacts(with!(ui, st, |_ui, s| { export_contacts(&s) }));
+    p.on_decline_other(|| order(serde_json::json!({"do": "decline"}), false));
     p.on_answer(with!(ui, st, |ui, s| {
+        if s.live && crate::calls::here() {
+            // the call is on once the network says so
+            crate::controller::stop_ring(&mut s);
+            order(serde_json::json!({"do": "answer"}), false);
+            return;
+        }
         let live = s.live;
         if let Some(c) = s.call.as_mut() {
             if live {
@@ -654,6 +842,16 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         }
     }));
     p.on_hangup(with!(ui, st, |ui, s| {
+        if s.live && crate::calls::here() {
+            crate::controller::stop_ring(&mut s);
+            if let Some(c) = s.call.as_mut() {
+                c.state = "ending".into();
+            }
+            ui.global::<Phone>().set_call_time("".into());
+            ui.global::<Phone>().set_call_state(crate::i18n::tr("Ending the call…").into());
+            order(serde_json::json!({"do": "hangup"}), true);
+            return;
+        }
         if let Some(c) = &s.call {
             if s.live && !c.path.is_empty() {
                 modem::hangup(&c.path);
@@ -882,6 +1080,16 @@ pub fn timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
     if !st.borrow().live {
         return vec![];
     }
+    if crate::calls::here() {
+        crate::calls::follow(|now| {
+            let _ = slint::invoke_from_event_loop(move || {
+                let (Some(ui), Some(st)) = (crate::controller::ui_handle(), crate::controller::shared()) else { return };
+                let mut s = st.borrow_mut();
+                // the service went away: with it the calls it held
+                from_service(&ui, &mut s, now.unwrap_or(crate::calls::Now { failed: "ended".into(), ..Default::default() }));
+            });
+        });
+    }
     let status = slint::Timer::default();
     status.start(
         slint::TimerMode::Repeated,
@@ -910,6 +1118,8 @@ pub fn timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
             } else if !locked && g.get_shown() && !g.get_busy() {
                 g.set_shown(false);
             }
+            // the SIM just said its country
+            crate::kbd::by_country(&ui, &s);
             if ok != s.modem_ok {
                 s.modem_ok = ok;
                 push(&ui, &s);
@@ -921,6 +1131,13 @@ pub fn timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
         slint::TimerMode::Repeated,
         std::time::Duration::from_secs(1),
         with!(ui, st, |ui, s| {
+            if crate::calls::here() {
+                // only the seconds: the calls come by themselves
+                if s.call.as_ref().is_some_and(|c| c.answered_at.is_some() && c.state != "ending") {
+                    show_call(&ui, &mut s);
+                }
+                return;
+            }
             if !s.modem_ok {
                 return;
             }
@@ -937,7 +1154,7 @@ pub fn timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
                     return;
                 }
                 (false, Some(c)) if c.incoming && c.state == "ringing-in" => {
-                    s.call = Some(CallState { path: c.path, number: c.number, incoming: true, answered_at: None, started_at: now_ts() });
+                    s.call = Some(CallState { path: c.path, number: c.number, incoming: true, started_at: now_ts(), ..Default::default() });
                 }
                 (true, Some(c)) => {
                     if let Some(cs) = s.call.as_mut() {

@@ -24,7 +24,7 @@ before, so a boot that fails points at one change:
 | 9 | `9-nfc` | NFC chip | `ls /sys/class/nfc` |
 | 10 | `10-sound` | earpiece, headphones, microphones | `speaker-test -c2 -t sine -l1`, `arecord -d 5 -f S16_LE -r 48000 -c 2 t.wav`; `i2cdetect` on bus 13860000 shows the speaker's amplifier |
 | 11 | `11-speaker` | loudspeaker (NXP TFA989x), start at low volume | `speaker-test -c2 -t sine -l1` |
-| 12 | `12-modem` | the modem: SIM PIN, mobile data on LTE (IPv4 and IPv6) and SMS, first SIM only | `rc-service j5-modemd status`, `mmcli -m any` |
+| 12 | `12-modem` | the modem: SIM PIN, mobile data on LTE (IPv4 and IPv6), SMS and calls, first SIM only | `rc-service j5-modemd status`, `mmcli -m any` |
 
 1. Back up Boot, System, EFS and Data in TWRP, to the SD card or a PC.
 2. Install `j5-console-recovery.zip` from TWRP. It replaces the Android
@@ -49,6 +49,22 @@ only these, in a few minutes.
   thermistor and stops outside the safe range, or when it cannot read it. Watch
   the first charge: battery not hot, `status` and `temp` plausible.
 
+- **Light and proximity:** the TMD3725, read on demand. During a call through
+  the earpiece it turns the screen off at the ear.
+
+## Calls, not tried on a phone yet
+
+Calls go out over 2G and 3G: `j5-modemd` places them, `/run/j5-calls` is its
+door for Cheip OS, and "Voice Call Switch" of the sound card connects the modem
+to the earpiece, loudspeaker or headset. The messages and gains are those of
+this phone's own Android. `tests/test-modemd.py` checks the service without a
+phone, but nobody has heard a call yet. 112 and 911 always go out as emergency
+calls, on any network and without a SIM or its PIN; without a network of its
+own also 100, 108, 166 and 199.
+
+**Do not rely on this phone for emergencies** until normal calls have worked on
+it, both ways, with sound. Do not test by calling 112.
+
 ## What was wrong before
 
 - **Touch:** the kernel's J5 device tree had the touchscreen on the I2C
@@ -67,10 +83,7 @@ only these, in a few minutes.
 - **Front camera:** no Linux driver for the S5K3M3.
 - **NFC in Cheip OS:** there is no NFC app; only command line tools use it.
   Whether this chip answers the kernel's S3FWRN5 driver is not known.
-- **Touch keys, light, proximity and grip sensors:** not described.
-- **Calls, emergency calls too:** `j5-modemd` does mobile data and SMS so far
-  (`tests/test-modemd.py` checks it without a phone). Calls also need the
-  sound path between the modem and the codec.
+- **Touch keys and grip sensor:** not described.
 - **MMS, RCS, VoLTE, second SIM:** not done.
 - **Bluetooth firmware:** `BCM4345C0.hcd` is not redistributable. It is copied
   from the phone's own backup to `/lib/firmware/brcm/`.

@@ -3,6 +3,9 @@
 // window through Kbd.key, handled in Rust with dispatch_event.
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "components.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct EmojiRow { cells: [string] }
 
 export global Kbd {
     callback key(string);
@@ -11,6 +14,8 @@ export global Kbd {
     // Every tap: haptic tick (Rust, if enabled in Settings)
     callback click();
     in-out property <bool> shift: false;
+    // two quick taps on shift: capitals until the next tap
+    in-out property <bool> caps: false;
     in-out property <bool> symbols: false;
     // the second page of symbols ($ [ ] { } \ | ~ ^ % < >)
     in-out property <bool> sym2: false;
@@ -26,6 +31,21 @@ export global Kbd {
     in-out property <bool> clip-open: false;
     // a copied text tapped in the list: typed into the field
     callback paste-clip(string);
+    // Settings > Keyboard: Greek letters next to the Latin ones
+    in-out property <bool> greek-on: false;
+    // the letters shown now are Greek (kept by Rust)
+    in-out property <bool> greek: false;
+    callback set-greek(bool);
+    // a capital by itself after a full stop
+    in-out property <bool> auto-caps: true;
+    // the emoji in place of the keys: 0 the last used, 1 to 8 by kind.
+    // Rust fills the rows, the list draws only those in sight
+    in-out property <bool> emoji-open: false;
+    in-out property <int> emoji-cat: 1;
+    in property <[EmojiRow]> emoji;
+    // kind, how many in a row
+    callback emoji-show(int, int);
+    callback emoji-pick(string);
     // counts up when a page with text fields closes: the keyboard goes too
     in-out property <int> left: 0;
 }
@@ -94,7 +114,7 @@ component KeyCap inherits Rectangle {
                 root.holding = false;
                 Kbd.key(Key.Backspace);
                 Kbd.key(root.alts[root.pick]);
-                Kbd.shift = false;
+                Kbd.shift = Kbd.caps;
             }
             if (e.kind == PointerEventKind.cancel) { root.holding = false; }
         }
@@ -142,7 +162,7 @@ component KeyCap inherits Rectangle {
 }
 
 // Letters with variants (held down): Portuguese, Spanish, French, Italian,
-// German, Hungarian
+// German, Hungarian, and the Greek accents
 global Alts {
     public pure function of(k: string) -> [string] {
         if (k == "a") { return ["á", "à", "â", "ã", "ä", "å", "æ"]; }
@@ -154,6 +174,14 @@ global Alts {
         if (k == "n") { return ["ñ"]; }
         if (k == "s") { return ["ß", "$"]; }
         if (k == "y") { return ["ý", "ÿ"]; }
+        if (k == "α") { return ["ά"]; }
+        if (k == "ε") { return ["έ", "€"]; }
+        if (k == "η") { return ["ή"]; }
+        if (k == "ι") { return ["ί", "ϊ", "ΐ"]; }
+        if (k == "ο") { return ["ό"]; }
+        if (k == "υ") { return ["ύ", "ϋ", "ΰ"]; }
+        if (k == "ω") { return ["ώ"]; }
+        if (k == ";") { return [":", "·", "?"]; }
         if (k == "€") { return ["$", "£", "¥", "¢"]; }
         if (k == "?") { return ["¿"]; }
         if (k == "!") { return ["¡"]; }
@@ -168,6 +196,14 @@ global Alts {
         if (k == "c") { return ["Ç"]; }
         if (k == "n") { return ["Ñ"]; }
         if (k == "y") { return ["Ý"]; }
+        if (k == "α") { return ["Ά"]; }
+        if (k == "ε") { return ["Έ", "€"]; }
+        if (k == "η") { return ["Ή"]; }
+        if (k == "ι") { return ["Ί", "Ϊ"]; }
+        if (k == "ο") { return ["Ό"]; }
+        if (k == "υ") { return ["Ύ", "Ϋ"]; }
+        if (k == "ω") { return ["Ώ"]; }
+        if (k == ";") { return [":", "·", "?"]; }
         return [];
     }
 }
@@ -179,13 +215,30 @@ component Row inherits HorizontalLayout {
     padding-right: self.inset;
     spacing: 5px;
     for k in root.keys: KeyCap {
-        label: Kbd.shift && !Kbd.symbols ? k.to-uppercase() : k;
+        // shift on the Greek ; is : as on a computer's keyboard
+        label: Kbd.shift && !Kbd.symbols ? (k == ";" ? ":" : k.to-uppercase()) : k;
         alts: Kbd.shift && !Kbd.symbols ? Alts.up(k) : Alts.of(k);
         tap => {
+            Kbd.shift = Kbd.caps;
             Kbd.key(self.label);
-            Kbd.shift = false;
             Kbd.selecting = false;
         }
+    }
+}
+
+// A kind of emoji in the bar under them
+component KindKey inherits Rectangle {
+    // empty: the last used
+    in property <string> face;
+    in property <bool> on;
+    callback tap();
+    horizontal-stretch: 1;
+    border-radius: 12px;
+    background: kt.pressed || root.on ? Theme.primary-container : transparent;
+    if root.face == "": Icon { d: Icons.history; size: 20px; tint: root.on ? Theme.on-primary-container : Theme.on-surface-variant; }
+    if root.face != "": Text { text: root.face; font-family: "Noto Color Emoji"; font-size: 17px; color: Theme.on-surface; horizontal-alignment: center; vertical-alignment: center; }
+    kt := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Kbd.click(); root.tap(); } }
     }
 }
 
@@ -201,6 +254,17 @@ export component Keyboard inherits Rectangle {
     background: Theme.container;
     init => { Kbd.kw = root.width; }
     changed width => { Kbd.kw = root.width; }
+    // the letters, not the emoji nor the copied texts
+    property <bool> keys-on: !Kbd.clip-open && !Kbd.emoji-open;
+    property <bool> gr: Kbd.greek && Kbd.greek-on;
+    property <duration> shift-at: -1s;
+    property <int> emoji-cols: max(6, floor((root.width - 12px) / 46px));
+    function show-emoji(kind: int) {
+        Kbd.emoji-cat = kind;
+        Kbd.emoji-show(kind, root.emoji-cols);
+    }
+    // turned while the emoji are open: as many as fit now
+    changed emoji-cols => { if (Kbd.emoji-open) { root.show-emoji(Kbd.emoji-cat); } }
     height: root.bar-h + 4 * root.key-h + 4 * root.gap + (root.compact ? 14px : 26px);
 
     VerticalLayout {
@@ -213,12 +277,12 @@ export component Keyboard inherits Rectangle {
         HorizontalLayout {
             height: root.bar-h;
             spacing: 4px;
-            EditKey { icon: Icons.text; label: @tr("Select all"); on: Kbd.selecting; tap => { Kbd.edit("a"); Kbd.selecting = true; Kbd.clip-open = false; } }
+            EditKey { icon: Icons.text; label: @tr("Select all"); on: Kbd.selecting; tap => { Kbd.edit("a"); Kbd.selecting = true; Kbd.clip-open = false; Kbd.emoji-open = false; } }
             if Kbd.selecting: EditKey { icon: Icons.copy; label: @tr("Copy"); tap => { Kbd.edit("c"); Kbd.selecting = false; } }
             if Kbd.selecting: EditKey { label: @tr("Cut"); tap => { Kbd.edit("x"); Kbd.selecting = false; } }
             if Kbd.clips.length > 0 && !Kbd.selecting: EditKey { icon: Icons.paste; label: @tr("Paste"); tap => { Kbd.paste-clip(Kbd.clips[0]); } }
             Rectangle { }
-            if Kbd.clips.length > 0: EditKey { icon: Icons.history; label: Kbd.selecting ? "" : @tr("Clipboard"); on: Kbd.clip-open; tap => { Kbd.clip-open = !Kbd.clip-open; Kbd.selecting = false; } }
+            if Kbd.clips.length > 0: EditKey { icon: Icons.history; label: Kbd.selecting ? "" : @tr("Clipboard"); on: Kbd.clip-open; tap => { Kbd.clip-open = !Kbd.clip-open; Kbd.emoji-open = false; Kbd.selecting = false; } }
         }
 
         // The clipboard: the last copied texts, tap one to type it
@@ -241,29 +305,68 @@ export component Keyboard inherits Rectangle {
             }
         }
 
-        if !Kbd.clip-open: Row { keys: Kbd.symbols ? (Kbd.sym2 ? ["~","`","|","\\","^","%","$","£","¥","°"] : ["1","2","3","4","5","6","7","8","9","0"]) : ["q","w","e","r","t","y","u","i","o","p"]; }
-        if !Kbd.clip-open: Row { inset: Kbd.symbols ? 0px : 16px; keys: Kbd.symbols ? (Kbd.sym2 ? ["<",">","[","]","{","}","¢","§","©","¶"] : ["@","#","€","_","&","-","+","(",")","/"]) : ["a","s","d","f","g","h","j","k","l"]; }
-        if !Kbd.clip-open: HorizontalLayout {
+        if Kbd.emoji-open: Rectangle {
+            height: 3 * root.key-h + 2 * root.gap;
+            clip: true;
+            if Kbd.emoji.length == 0: Text {
+                text: @tr("The emoji you use will be here");
+                color: Theme.on-surface-variant; font-family: Theme.body; font-size: 15px;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            if Kbd.emoji.length > 0: ListView {
+                width: parent.width; height: parent.height;
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: always-off;
+                for r in Kbd.emoji: HorizontalLayout {
+                    height: 46px; width: parent.width;
+                    for e in r.cells: Rectangle {
+                        width: (root.width - 12px) / root.emoji-cols;
+                        border-radius: 12px;
+                        background: em.pressed ? Theme.primary-container : transparent;
+                        Text { text: e; font-family: "Noto Color Emoji"; font-size: 27px; color: Theme.on-surface; horizontal-alignment: center; vertical-alignment: center; }
+                        // on release: a finger that scrolls types nothing
+                        em := TouchArea { clicked => { if (e != "") { Kbd.click(); Kbd.emoji-pick(e); } } }
+                    }
+                }
+            }
+        }
+        if Kbd.emoji-open: HorizontalLayout {
+            height: root.key-h;
+            spacing: 3px;
+            KeyCap { horizontal-stretch: 2; label: root.gr ? "ΑΒΓ" : "ABC"; accent: true; tap => { Kbd.emoji-open = false; } }
+            for ic[i] in ["", "😀", "🐻", "🍕", "🚗", "⚽", "💡", "💙", "🏁"]: KindKey { face: ic; on: Kbd.emoji-cat == i; tap => { root.show-emoji(i); } }
+            KeyCap { horizontal-stretch: 2; icon: Icons.backspace; accent: true; repeat: true; tap => { Kbd.key(Key.Backspace); } }
+        }
+
+        if root.keys-on: Row { keys: Kbd.symbols ? (Kbd.sym2 ? ["~","`","|","\\","^","%","$","£","¥","°"] : ["1","2","3","4","5","6","7","8","9","0"]) : root.gr ? [";","ς","ε","ρ","τ","υ","θ","ι","ο","π"] : ["q","w","e","r","t","y","u","i","o","p"]; }
+        if root.keys-on: Row { inset: Kbd.symbols ? 0px : 16px; keys: Kbd.symbols ? (Kbd.sym2 ? ["<",">","[","]","{","}","¢","§","©","¶"] : ["@","#","€","_","&","-","+","(",")","/"]) : root.gr ? ["α","σ","δ","φ","γ","η","ξ","κ","λ"] : ["a","s","d","f","g","h","j","k","l"]; }
+        if root.keys-on: HorizontalLayout {
             spacing: 5px;
             KeyCap {
                 horizontal-stretch: 1.5;
                 // on the symbols: the other page of symbols
                 label: Kbd.sym2 ? "1/2" : "2/2";
-                icon: Kbd.symbols ? "" : (Kbd.shift ? Icons.up-f : Icons.up);
+                icon: Kbd.symbols ? "" : (Kbd.caps ? Icons.up-f + "M240-160h480v-70H240Z" : Kbd.shift ? Icons.up-f : Icons.up);
                 accent: true;
-                active: Kbd.shift && !Kbd.symbols;
+                active: (Kbd.shift || Kbd.caps) && !Kbd.symbols;
                 tap => {
-                    if (Kbd.symbols) { Kbd.sym2 = !Kbd.sym2; } else { Kbd.shift = !Kbd.shift; }
+                    if (Kbd.symbols) { Kbd.sym2 = !Kbd.sym2; }
+                    else if (Kbd.caps) { Kbd.caps = false; Kbd.shift = false; }
+                    else if (Kbd.shift && animation-tick() - root.shift-at < 400ms) { Kbd.caps = true; }
+                    else { Kbd.shift = !Kbd.shift; }
+                    root.shift-at = animation-tick();
                 }
             }
-            Row { horizontal-stretch: 7; keys: Kbd.symbols ? (Kbd.sym2 ? ["=","÷","×","«","»","•","…"] : ["*","\"","'",":",";","!","?"]) : ["z","x","c","v","b","n","m"]; }
+            Row { horizontal-stretch: 7; keys: Kbd.symbols ? (Kbd.sym2 ? ["=","÷","×","«","»","•","…"] : ["*","\"","'",":",";","!","?"]) : root.gr ? ["ζ","χ","ψ","ω","β","ν","μ"] : ["z","x","c","v","b","n","m"]; }
             KeyCap { horizontal-stretch: 1.5; icon: Icons.backspace; accent: true; repeat: true; tap => { Kbd.key(Key.Backspace); Kbd.selecting = false; } }
         }
-        if !Kbd.clip-open: HorizontalLayout {
+        if root.keys-on: HorizontalLayout {
             spacing: 5px;
-            KeyCap { horizontal-stretch: 1.5; label: Kbd.symbols ? @tr("ABC") : "?123"; accent: true; tap => { Kbd.symbols = !Kbd.symbols; Kbd.sym2 = false; Kbd.shift = false; } }
+            KeyCap { horizontal-stretch: 1.5; label: Kbd.symbols ? (root.gr ? "ΑΒΓ" : @tr("ABC")) : "?123"; accent: true; tap => { Kbd.symbols = !Kbd.symbols; Kbd.sym2 = false; Kbd.shift = false; Kbd.caps = false; } }
             KeyCap { horizontal-stretch: 1; label: ","; tap => { Kbd.key(","); } }
-            KeyCap { horizontal-stretch: 5; label: @tr("space"); tap => { Kbd.key(" "); } }
+            KeyCap { horizontal-stretch: 1; icon: Icons.mood; tap => { Kbd.emoji-open = true; Kbd.selecting = false; root.show-emoji(Kbd.emoji-cat); } }
+            if Kbd.greek-on: KeyCap { horizontal-stretch: 1; icon: Icons.world; tap => { Kbd.greek = !Kbd.greek; Kbd.symbols = false; Kbd.set-greek(Kbd.greek); } }
+            KeyCap { horizontal-stretch: Kbd.greek-on ? 3 : 4; label: !Kbd.greek-on ? @tr("space") : Kbd.greek ? "Ελληνικά" : "English"; tap => { Kbd.key(" "); } }
             KeyCap { horizontal-stretch: 1; label: "."; tap => { Kbd.key("."); } }
             KeyCap { horizontal-stretch: 1.5; icon: Icons.check; accent: true; tap => { Kbd.key(Key.Return); root.done(); } }
         }

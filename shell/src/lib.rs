@@ -14,6 +14,7 @@ pub mod vault;
 #[cfg(feature = "native")]
 pub mod ctl_camera;
 pub mod calendar;
+pub mod calls;
 pub mod ics;
 pub mod controller;
 pub mod ctl_cal;
@@ -58,9 +59,11 @@ pub mod ctl_code;
 #[cfg(feature = "native")]
 pub mod ctl_store;
 #[cfg(feature = "native")]
+pub mod ear;
 pub mod evdev_lite;
 pub mod feedback;
 pub mod files;
+pub mod kbd;
 pub mod keys;
 pub mod media;
 pub mod modem;
@@ -86,6 +89,7 @@ pub mod ctl_audio;
 pub mod sensorproxy;
 pub mod system;
 pub mod update;
+pub mod vcard;
 pub mod web;
 #[cfg(feature = "native")]
 pub mod wl;

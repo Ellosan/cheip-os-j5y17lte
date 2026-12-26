@@ -285,6 +285,9 @@ pub fn calls() -> Vec<Call> {
 
 /// Avvia una chiamata, restituisce il percorso D-Bus
 pub fn dial(number: &str) -> Option<String> {
+    if crate::calls::here() {
+        return crate::calls::order(serde_json::json!({"do": "dial", "number": number})).is_empty().then(String::new);
+    }
     let clean: String = number.chars().filter(|c| c.is_ascii_digit() || *c == '+' || *c == '*' || *c == '#').collect();
     if clean.is_empty() {
         return None;
@@ -301,12 +304,19 @@ pub fn accept(path: &str) -> bool {
 
 /// A keypad tone during the call (IVR menus)
 pub fn dtmf(path: &str, tone: &str) -> bool {
+    if crate::calls::here() {
+        return crate::calls::order(serde_json::json!({"do": "tone", "tone": tone})).is_empty();
+    }
     mmcli(&["-o", path, &format!("--send-dtmf={tone}")]).is_some()
 }
 
 /// Puts the active call on hold, or brings the held one back
 /// (ModemManager: hold the active calls, take the held or waiting one)
 pub fn hold_swap() {
+    if crate::calls::here() {
+        crate::calls::order(serde_json::json!({"do": "hold"}));
+        return;
+    }
     let _ = mmcli(&["-m", "any", "--voice-hold-and-accept"]);
 }
 

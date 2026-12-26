@@ -3,11 +3,37 @@
  * Galaxy J5 (2017) for Cheip OS. Step 5: motion sensors and compass.
  *
  * LSM6DS3 accelerometer and gyroscope, YAS537 magnetometer. No mount matrix
- * yet: it has to be measured on the phone. The TMD3725 light and proximity
- * sensor and the SX9320 grip sensor have no driver in this kernel.
+ * yet: it has to be measured on the phone. TMD3725 light and proximity sensor,
+ * wired the same way in Samsung's device trees of every board revision sold.
+ * The SX9320 grip sensor has no driver in this kernel.
  */
 
 #include "exynos7870-j5y17lte-4-bluetooth.dts"
+
+/ {
+	vdd_light: regulator-light {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_light";
+		gpios = <&gpd2 3 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	i2c-light {
+		compatible = "i2c-gpio";
+		sda-gpios = <&gpf4 3 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&gpf4 2 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		light-sensor@39 {
+			compatible = "ams,tmd3725";
+			reg = <0x39>;
+			vdd-supply = <&vdd_light>;
+			vled-supply = <&vdd_ldo33>;
+		};
+	};
+};
 
 &i2c5 {
 	samsung,i2c-sda-delay = <100>;

@@ -1,8 +1,8 @@
 import { Theme } from "theme.slint";
-import { Setup, Calc, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, NumberRow, ThreadRow, Bubble, WebBlock, TabRow, LogSection, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch, StoreG, DetoxG, WebG, Audio, Radio, Weather, AppOpts, Pick, SimG, MailG } from "data.slint";
+import { Setup, Calc, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, NumberRow, ThreadRow, Bubble, WebBlock, TabRow, LogSection, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch, StoreG, DetoxG, WebG, Audio, Radio, Weather, AppOpts, Pick, SimG, MailG, SosRow } from "data.slint";
 import { LockScreen, HomeScreen, ControlsPanel, SwitcherScreen } from "screens.slint";
 import { CalendarApp, NotesApp, CameraApp, WlView } from "apps.slint";
-import { PhoneApp, CallOverlay } from "phone.slint";
+import { PhoneApp, CallOverlay, EmergencyScreen } from "phone.slint";
 import { MessagesApp } from "messages.slint";
 import { BrowserApp } from "browser.slint";
 import { FilesApp } from "files.slint";
@@ -27,13 +27,13 @@ import { CalculatorApp } from "calculator.slint";
 import { SetupScreen } from "setup.slint";
 import { Icon, Icons, StatusBar, Shapes, PillButton, CheipLoader, AppGear } from "components.slint";
 import { BootSplash } from "splash.slint";
-import { Keyboard, Kbd } from "keyboard.slint";
+import { Keyboard, Kbd, EmojiRow } from "keyboard.slint";
 import { PickSheet } from "picker.slint";
 import { ShareSheet } from "share.slint";
 import { SimPinScreen } from "sim.slint";
 
 export { ShareG, SimG, Pick, PickEntry, StoreG, StoreItem, WlLayer, DetoxG, DetoxItem, WebG, WebTab, Games, TileCell, TowerBlock, Weather, WxHour, WxDay, WxPlace, Audio, Music, Radio, MediaRow, AppOpts, OptRow, MailG, MailRow, MailBox, MailAtt } from "data.slint";
-export { Setup, Calc, Kbd, Theme, Icons, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, NumberRow, ThreadRow, Bubble, WebBlock, TabRow, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch }
+export { Setup, Calc, Kbd, EmojiRow, Theme, Icons, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, NumberRow, SosRow, ThreadRow, Bubble, WebBlock, TabRow, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch }
 
 // System log: what the phone is doing (cores, clock, charger, USB, network, input)
 component LogApp inherits Rectangle {
@@ -449,6 +449,7 @@ export component AppWindow inherits Window {
     // Back: one step back inside the app first (a page, a folder, a viewer,
     // the previous web page); the app closes only from its first screen
     public function go-back() {
+        if (Phone.sos-open) { Phone.sos-open = false; return; }
         if (Shell.folder-open && !Shell.app-open) { Shell.folder-open = false; return; }
         if (Shell.controls-open) { Shell.controls-open = false; return; }
         if (AppOpts.open) { AppOpts.open = false; return; }
@@ -811,6 +812,8 @@ export component AppWindow inherits Window {
     // stay possible from the lock screen)
     if SimG.shown: SimPinScreen { width: root.width; height: root.height - root.kb-h; }
 
+    if Phone.sos-open: EmergencyScreen { width: root.width; height: root.height; }
+
     call := CallOverlay {
         width: root.width; height: root.height;
         y: (Phone.in-call || Phone.incoming) ? 0px : root.height;
@@ -953,7 +956,7 @@ export component AppWindow inherits Window {
     changed app-open-now => { kb-sink.focus(); }
     changed app-now => { kb-sink.focus(); }
     changed screen-now => { kb-sink.focus(); }
-    changed off-now => { kb-sink.focus(); }
+    changed off-now => { kb-sink.focus(); Phone.sos-open = false; }
     // and leaving a page inside an app: its field is out of sight but kept
     // the focus, and with it the keyboard
     property <string> page-now: Settings.page;
@@ -976,6 +979,8 @@ export component AppWindow inherits Window {
         animate y { duration: Theme.fast; easing: Theme.ease; }
         visible: self.y < root.height - 0.5px;
     }
+
+    if Phone.at-ear: Rectangle { background: #000000; TouchArea { } }
 
     if Sys.show-fps: Rectangle {
         x: 8px; y: 30px; width: fpst.preferred-width + 16px; height: 24px; border-radius: 12px;

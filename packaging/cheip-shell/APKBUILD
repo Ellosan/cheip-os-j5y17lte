@@ -9,7 +9,7 @@ url="https://cheipstudio.org"
 arch="armv7 aarch64 x86 x86_64"
 license="GPL-3.0-or-later"
 depends="dtc python3 postmarketos-bootsplash libstdc++ umtprd cloud-utils-growpart e2fsprogs-extra lsblk findmnt doas mesa-dri-gallium mesa-egl mesa-gbm mesa-utils busybox-extras wireless-regdb libcap-setcap dropbear networkmanager-cli iw gnome-keyring util-linux-misc modemmanager rmtfs rmtfs-openrc mobile-broadband-provider-info bluez alsa-utils bluez-alsa bluez-alsa-openrc bluez-alsa-utils alsa-ucm-conf
-	gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav mupdf-tools yt-dlp nodejs espeak-ng qmi-utils"
+	gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav mupdf-tools yt-dlp nodejs espeak-ng qmi-utils font-noto-emoji"
 makedepends="linux-firmware-qcom gcc musl-dev cargo eudev-dev libinput-dev libdrm-dev mesa-dev libxkbcommon-dev fontconfig-dev libseat-dev
 	gstreamer-dev gst-plugins-base-dev"
 install="$pkgname.post-install $pkgname.post-upgrade"

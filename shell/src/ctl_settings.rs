@@ -799,7 +799,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             let mut v = vec![
                 val("opt:lang", "Languages", &opt(st, "lang")),
                 nav("nav:gestures", "Gestures", &format!("{}: {}", crate::i18n::tr("Press power twice"), if opt(st, "powerapp") == "Off" { crate::i18n::tr("nothing") } else { crate::i18n::tr(&opt(st, "powerapp")) }), i.get_gesture_f()),
-                nav("nav:keyboard", "Keyboard", "Vibration, key popup", i.get_keyboard_f()),
+                nav("nav:keyboard", "Keyboard", "Languages, vibration, capitals", i.get_keyboard_f()),
                 nav("nav:datetime", "Date & time", &ui.global::<Settings>().get_timezone(), i.get_clock_f()),
                 nav("nav:update", "System update", "", i.get_update_f()),
                 // memory: the choice first, then what it does right now
@@ -1141,7 +1141,7 @@ const CUSTOM_INDEX: [(&str, &str, &str); 10] = [
     ("style", "Wallpaper & home", "labels names widget home theme dark light colors colour icons wallpaper grid background"),
     ("display", "Display & touch", "brightness adaptive screen timeout navigation buttons gestures hardware keys sleep rotate rotation night frame rate fps refresh hz smooth"),
     ("datetime", "Date & time", "clock time zone date hour"),
-    ("keyboard", "Keyboard", "typing vibration popup keys input"),
+    ("keyboard", "Keyboard", "typing vibration popup keys input greek emoji capitals language"),
 ];
 
 fn search(ui: &AppWindow, st: &State, q: &str) -> Vec<SRow> {

@@ -57,13 +57,21 @@ impl Default for Tab {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct CallState {
     pub path: String,
     pub number: String,
     pub incoming: bool,
     pub answered_at: Option<i64>,
     pub started_at: i64,
+    /// dialing, ringing-out, active, held, ringing-in, waiting (calls.rs)
+    pub state: String,
+    /// an emergency call
+    pub sos: bool,
+    /// from a blocked number: turned down, never shown
+    pub blocked: bool,
+    /// a key silenced its ring
+    pub silenced: bool,
 }
 
 pub struct State {
@@ -79,6 +87,8 @@ pub struct State {
     pub note_filter: i32,
     pub modem_ok: bool,
     pub call: Option<CallState>,
+    /// every line of a phone with its own call service (`call` is the one shown)
+    pub lines: Vec<CallState>,
     /// call audio path open (voice::start ran for this call)
     pub voice_on: bool,
     pub missed: i32,
@@ -335,6 +345,7 @@ impl State {
             modem_ok: false,
             call: None,
             voice_on: false,
+            lines: vec![],
             missed: 0,
             open_thread: String::new(),
             msg_sel: Vec::new(),
@@ -570,6 +581,16 @@ pub fn start_ring(st: &mut State) {
     st.ring_timer = Some(t);
 }
 
+/// A key pressed while it rings: this call stays silent
+fn silence(st: &mut State) {
+    stop_ring(st);
+    if let Some(c) = st.call.as_mut() {
+        c.silenced = true;
+        let path = c.path.clone();
+        st.lines.iter_mut().filter(|l| l.path == path).for_each(|l| l.silenced = true);
+    }
+}
+
 pub fn stop_ring(st: &mut State) {
     st.ring_timer = None;
 }
@@ -586,6 +607,15 @@ fn show_hud(ui: &AppWindow, st: &mut State) {
 }
 
 fn volume_step(ui: &AppWindow, st: &mut State, dir: i32) {
+    if st.ring_timer.is_some() && st.call.is_some() {
+        silence(st);
+        return;
+    }
+    if st.voice_on && crate::calls::here() {
+        let v = crate::voice::louder(dir);
+        toast(ui, &format!("{} {v}/5", crate::i18n::tr("Call volume")));
+        return;
+    }
     let sys = ui.global::<Sys>();
     let media = media_active(ui);
     sys.set_media_active(media);
@@ -827,7 +857,7 @@ pub fn on_key(k: crate::keys::Key) {
         }
         crate::keys::Key::PowerLong => {
             if s.ring_timer.is_some() {
-                stop_ring(&mut s);
+                silence(&mut s);
                 return;
             }
             if s.screen_off {
@@ -841,7 +871,10 @@ pub fn on_key(k: crate::keys::Key) {
         crate::keys::Key::Power => {
             // Durante uno squillo il tasto accensione silenzia, come sui telefoni veri
             if s.ring_timer.is_some() {
-                stop_ring(&mut s);
+                silence(&mut s);
+                return;
+            }
+            if crate::ear::give_back() {
                 return;
             }
             // Pressed twice quickly: the camera, from anywhere (Settings > Gestures)
@@ -2827,6 +2860,9 @@ fn set_pref_ui(ui: &AppWindow, k: &str, v: i32) {
         "touchvib" => s.set_touch_vib(v != 0),
         "vibrate_ring" => s.set_vibrate_on_ring(v != 0),
         "kbd_preview" => ui.global::<Kbd>().set_preview(v != 0),
+        "kbd_autocaps" => ui.global::<Kbd>().set_auto_caps(v != 0),
+        "kbd_greek" => ui.global::<Kbd>().set_greek_on(v != 0),
+        "kbd_greek_now" => ui.global::<Kbd>().set_greek(v != 0),
         "boost" => s.set_boost(v != 0),
         "saver_auto" => s.set_saver_auto(v),
         "standby_clean" => s.set_standby_clean(v != 0),
@@ -3212,6 +3248,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         let w = ui.as_weak();
         ui.global::<Kbd>().on_key(move |t| {
             if let Some(ui) = w.upgrade() {
+                crate::kbd::typed(&ui, t.as_str());
                 #[cfg(feature = "native")]
                 if crate::ctl_wl::key(&ui, t.as_str()) {
                     return;
@@ -3221,6 +3258,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                 ui.window().dispatch_event(WindowEvent::KeyReleased { text: t });
             }
         });
+        crate::kbd::wire(ui);
     }
     {
         let s = ui.global::<Sys>();
@@ -4361,6 +4399,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                 set_pref_ui(ui, name, v);
             }
         }
+        crate::kbd::by_country(ui, &s);
         // Sound mode, ringtone, volume and brightness as you left them
         let sysg = ui.global::<Sys>();
         let pf = |k: &str| s.store.data.prefs.get(k).and_then(|v| v.parse::<f32>().ok());

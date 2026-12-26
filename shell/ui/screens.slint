@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Sys, Shell, Settings, AppEntry, RecentItem, ScreenId, NotifItem, Style, Clock, Weather, Audio, Cal, Notes, DetoxG, ToggleItem } from "data.slint";
+import { Sys, Shell, Settings, AppEntry, RecentItem, ScreenId, NotifItem, Style, Clock, Weather, Audio, Cal, Notes, DetoxG, ToggleItem, Phone } from "data.slint";
 import { Icon, Icons, StatusBar, Badge, AppIcon, Dot, RoundButton, PillButton, Card, Title, Slider, Segmented, BottomSheet, Switch } from "components.slint";
 
 // Sfondo con velo leggero per la leggibilita
@@ -353,6 +353,12 @@ export component LockAuth inherits Rectangle {
         x: (root.hw - self.width) / 2; y: root.land ? root.height / 2 + 20px : root.height - 110px; height: 48px;
         label: @tr("Cancel"); active: true;
         clicked => { root.shown = false; }
+    }
+    if !root.set-mode: Rectangle {
+        x: (root.hw - self.width) / 2; y: root.land ? root.height / 2 + 76px : root.height - 58px; height: 48px; width: et.preferred-width + 40px;
+        accessible-role: button; accessible-label: @tr("Emergency call");
+        et := Text { text: @tr("Emergency call"); color: root.ink; opacity: sta.pressed ? 0.6 : 1; font-family: Theme.body; font-size: 16px; font-weight: 600; }
+        sta := TouchArea { clicked => { Phone.sos-show(); } }
     }
 }
 

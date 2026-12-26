@@ -138,6 +138,12 @@ FIXED = ["January", "February", "March", "April", "May", "June", "July", "August
          "Suspended. It starts by itself when you open an Android app", "Setting up Android…", "Not reported", "Not reported by the driver",
          "System and updates", "Updates of Cheip OS, Android", "App updates",
          "Notes, messages, contacts, alarms", "Tap again to erase notes, messages, calls and alarms",
+         # calls: states, reasons, emergency numbers
+         "Calling…", "Ringing…", "Looking for any mobile network…", "Ending the call…",
+         "The network refused the call", "The call did not go through", "No mobile network", "The modem is not ready yet, try again in a moment",
+         "Codes with * and # do not work on this phone yet", "Another call is in progress", "This number can't be called", "The call service is not running",
+         "All emergencies", "Police", "Ambulance", "Fire service", "Coast guard", "Police, ambulance, fire service",
+         "Saved in Documents as Contacts.vcf", "Couldn't save the contacts",
          "In", "nothing", "Once", "Every day", "Weekdays", "Weekends", "Clear", "Mostly clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Heavy rain", "Snow", "Showers", "Heavy showers", "Snow showers", "Thunderstorm"]
 
 def entry(k):

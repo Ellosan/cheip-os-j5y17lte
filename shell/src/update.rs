@@ -39,6 +39,11 @@ pub fn channel() -> String {
 }
 
 pub fn manifest_url() -> String {
+    // a port kept outside the main project says where its own updates are:
+    // the main one's would take away what its phone needs
+    if let Some(c) = fs::read_to_string("/usr/share/cheip/update.json").ok().and_then(|s| serde_json::from_str::<Config>(&s).ok()) {
+        return c.manifest;
+    }
     fs::read_to_string("/etc/cheip/update.json")
         .ok()
         .and_then(|s| serde_json::from_str::<Config>(&s).ok())

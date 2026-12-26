@@ -372,6 +372,11 @@ def test_call_in():
     b.listing((1, 2, 1, "2100000001", 0x100), (2, 2, 6, "2100000002", 0x100))
     b.until("active", "waiting")
     assert b.order("answer") == "" and b.asked(0x0c07)[1:] == (SET, b"\4\xff" + bytes(83))
+    assert b.order("decline") == "" and b.asked(0x0c07)[2][:2] == b"\1\xff"
+    assert b.order("hangup") == "" and b.asked(0x0c07)[2][:2] == b"\3\1"
+    b.listing((1, 2, 2, "2100000001", 0x100), (2, 2, 1, "2100000002", 0x100))
+    b.until("held", "active")
+    assert b.order("hangup") == "" and b.asked(0x0c07)[2][:2] == b"\2\xff"
 
 def test_call_in_hidden_number_declined():
     b = on_network()

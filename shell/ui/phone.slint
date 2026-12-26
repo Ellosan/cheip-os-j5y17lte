@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Phone, Sys, Shell, ContactRow, NumberRow, ContactLabel } from "data.slint";
+import { Phone, Sys, Shell, ContactRow, NumberRow, ContactLabel, SosRow } from "data.slint";
 import { Icon, Icons, StatusBar, RoundButton, Card, Title, Avatar, Field, NavBar, Fab, EmptyState, AppGear, PillButton, BottomSheet } from "components.slint";
 import { Kbd } from "keyboard.slint";
 
@@ -323,10 +323,23 @@ export component PhoneApp inherits Rectangle {
                         clicked => { root.open-sheet(c, true); }
                     }
                 }
+                if Phone.contacts.length > 0: Rectangle {
+                    height: 72px;
+                    HorizontalLayout {
+                        y: 20px; height: 40px; spacing: 8px; alignment: start;
+                        PillButton { label: @tr("Import"); icon: Icons.download; clicked => { Phone.import-contacts(); } }
+                        PillButton { label: @tr("Export"); icon: Icons.share; clicked => { Phone.export-contacts(); } }
+                    }
+                }
             }
         }
         if Phone.contacts.length == 0: EmptyState {
             icon: Icons.user; title: @tr("No contacts yet"); hint: @tr("Tap Contact to add one");
+        }
+        if Phone.contacts.length == 0: PillButton {
+            x: (parent.width - self.width) / 2; y: parent.height - 128px;
+            label: @tr("Import from a file"); icon: Icons.download; active: true;
+            clicked => { Phone.import-contacts(); }
         }
         Fab {
             x: parent.width - self.width - 20px; y: parent.height - self.height - 16px;
@@ -619,6 +632,33 @@ export component CallOverlay inherits Rectangle {
         color: Phone.call-held ? Theme.tertiary : Theme.primary; font-family: Theme.body; font-size: 15px; font-weight: 600;
         horizontal-alignment: center; overflow: elide;
     }
+    // a second call: answer it (this one goes on hold) or not; on hold: swap
+    if !Phone.incoming && !root.pad && Phone.other-name != "": Rectangle {
+        x: root.land ? 12px : 16px; width: root.lw - 2 * self.x;
+        height: 64px; y: root.land ? root.height - 72px : root.top + root.av + 132px;
+        border-radius: 32px; background: Theme.container-high;
+        Text {
+            x: 24px; y: 11px; width: parent.width - (Phone.other-waiting ? 152px : 96px);
+            text: Phone.other-name; overflow: elide;
+            color: Theme.on-surface; font-family: Theme.body; font-size: 16px; font-weight: 600;
+        }
+        Text {
+            x: 24px; y: 34px; width: parent.width - (Phone.other-waiting ? 152px : 96px);
+            text: Phone.other-waiting ? @tr("is calling") : @tr("On hold"); overflow: elide;
+            color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px;
+        }
+        if Phone.other-waiting: RoundButton {
+            x: parent.width - 120px; y: 8px; size: 48px; icon: Icons.hangup; fill: Theme.error; tint: Theme.on-error;
+            accessible-role: button; accessible-label: @tr("Decline");
+            clicked => { Phone.decline-other(); }
+        }
+        RoundButton {
+            x: parent.width - 60px; y: 8px; size: 48px;
+            icon: Phone.other-waiting ? Icons.phone : Icons.sync; fill: Theme.accent; tint: Theme.on-primary;
+            accessible-role: button; accessible-label: Phone.other-waiting ? @tr("Answer") : @tr("Swap calls");
+            clicked => { if (Phone.other-waiting) { Phone.answer(); } else { Phone.set-hold(true); } }
+        }
+    }
     // landscape keypad: the tones typed under the name
     if root.pad && root.land: Text {
         x: 24px; width: root.lw - 48px; y: root.top + root.av + 100px; height: 40px;
@@ -713,5 +753,78 @@ export component CallOverlay inherits Rectangle {
         accessible-role: button; accessible-label: @tr("Hide keypad");
         Icon { d: Icons.expand-more; tint: Theme.on-surface; size: 26px; }
         hta := TouchArea { clicked => { Phone.call-pad = false; } }
+    }
+}
+
+// Emergency numbers: also with the phone or the SIM locked. Two taps, the
+// second far from the first: a pocket does not call the police
+export component EmergencyScreen inherits Rectangle {
+    background: Theme.surface;
+    property <int> chosen: -1;
+    property <bool> land: root.width > root.height;
+    property <length> lw: root.land ? floor(root.width * 0.4 / 1px) * 1px : root.width;
+    property <length> rx: root.land ? root.lw : 0px;
+    property <length> rw: root.width - root.rx;
+    TouchArea { }
+    RoundButton {
+        x: 8px; y: 32px; icon: Icons.back;
+        accessible-role: button; accessible-label: @tr("Back");
+        clicked => { if (root.chosen >= 0) { root.chosen = -1; } else { Phone.sos-open = false; } }
+    }
+    Text {
+        x: 24px; y: 88px; width: root.lw - 48px;
+        text: @tr("Emergency call"); wrap: word-wrap;
+        color: Theme.error; font-family: Theme.display; font-size: 30px; font-weight: 500;
+    }
+    Text {
+        x: 24px; y: root.land ? 168px : 130px; width: root.lw - 48px;
+        text: @tr("Works on any network, also without a SIM"); wrap: word-wrap;
+        color: Theme.on-surface-variant; font-family: Theme.body; font-size: 15px;
+    }
+    if root.chosen < 0: Flickable {
+        x: root.rx; y: root.land ? 36px : 180px; width: root.rw; height: root.height - self.y;
+        content-height: list.preferred-height + 24px;
+        list := VerticalLayout {
+            padding-left: 16px; padding-right: 16px; spacing: 4px;
+            alignment: start;
+            for r[i] in Phone.sos: Rectangle {
+                height: root.land ? 60px : 76px;
+                border-radius: rt.pressed ? 20px : 28px;
+                background: rt.pressed ? Theme.primary-container : Theme.container-high;
+                accessible-role: button; accessible-label: r.number + ", " + r.what;
+                Text { x: 24px; width: 80px; text: r.number; color: Theme.on-surface; font-family: Theme.display; font-size: 28px; font-weight: 500; }
+                Text { x: 112px; width: parent.width - 176px; text: r.what; wrap: word-wrap; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 16px; }
+                Icon { x: parent.width - 48px; d: Icons.phone; size: 24px; tint: Theme.error; }
+                rt := TouchArea { clicked => { Shell.haptic(); root.chosen = i; } }
+            }
+        }
+    }
+    if root.chosen >= 0: Rectangle {
+        x: root.rx; y: root.land ? 0px : 180px; width: root.rw; height: root.height - self.y;
+        property <SosRow> r: Phone.sos[root.chosen];
+        Text {
+            x: 24px; y: parent.height * 0.12; width: parent.width - 48px; horizontal-alignment: center;
+            text: parent.r.number; color: Theme.on-surface; font-family: Theme.display; font-size: 72px; font-weight: 500;
+        }
+        Text {
+            x: 24px; y: parent.height * 0.12 + 88px; width: parent.width - 48px; horizontal-alignment: center; wrap: word-wrap;
+            text: parent.r.what; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 18px;
+        }
+        Rectangle {
+            x: 24px; width: parent.width - 48px; height: 72px; y: parent.height - 168px;
+            border-radius: ct.pressed ? 20px : 36px;
+            background: ct.pressed ? Theme.error.darker(0.1) : Theme.error;
+            accessible-role: button; accessible-label: @tr("Call now");
+            HorizontalLayout {
+                alignment: center; spacing: 12px;
+                Icon { y: 22px; d: Icons.phone; size: 28px; tint: Theme.on-error; }
+                Text { text: @tr("Call now"); color: Theme.on-error; font-family: Theme.body; font-size: 20px; font-weight: 600; vertical-alignment: center; }
+            }
+            ct := TouchArea { clicked => { Shell.haptic(); Phone.sos-open = false; Phone.call(Phone.sos[root.chosen].number); } }
+        }
+        PillButton {
+            x: (parent.width - self.width) / 2; y: parent.height - 80px; height: 48px;
+            label: @tr("Cancel"); clicked => { root.chosen = -1; }
+        }
     }
 }

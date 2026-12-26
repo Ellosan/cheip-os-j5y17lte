@@ -130,8 +130,185 @@ fn pcm() -> Option<(u32, u32)> {
     voice_pcm(&std::fs::read_to_string("/proc/asound/pcm").ok()?)
 }
 
+// Galaxy J5 (2017): the voice goes from the modem to the codec by itself, in
+// a mixer the kernel opens with one switch. It needs the clock of the sound
+// card, which runs while something plays and records: silence, and a recording
+// thrown away. Gains from Samsung's own call profiles for this phone.
+const J5_ON: &[(&str, &str)] = &[
+    ("Mono Mix Mode", "L"),
+    ("DAC Playback Volume", "127,127"),
+    ("DAC Playback Switch", "on"),
+    ("Voice Call Switch", "on"),
+];
+const J5_EARPIECE: &[(&str, &str)] = &[
+    ("Speaker Switch", "off"),
+    ("Headphone Playback Switch", "off"),
+    ("Earpiece Playback Volume", "2"),
+    ("Earpiece Playback Switch", "on"),
+    ("Main Mic Boost", "1"),
+    ("Main Mic Volume", "16"),
+    ("Capture Volume", "127,127"),
+];
+const J5_SPEAKER: &[(&str, &str)] = &[
+    ("Earpiece Playback Switch", "off"),
+    ("Headphone Playback Switch", "off"),
+    ("Speaker Switch", "on"),
+    ("Main Mic Boost", "1"),
+    ("Main Mic Volume", "13"),
+    ("Capture Volume", "129,129"),
+];
+const J5_HEADSET: &[(&str, &str)] = &[
+    ("Earpiece Playback Switch", "off"),
+    ("Speaker Switch", "off"),
+    ("Headphone Playback Switch", "on"),
+    ("Headset Mic Boost", "1"),
+    ("Headset Mic Volume", "11"),
+    ("Capture Volume", "133,133"),
+];
+// as j5-audio-defaults leaves them at start
+const J5_OFF: &[(&str, &str)] = &[
+    ("Voice Call Switch", "off"),
+    ("Mono Mix Mode", "Disable"),
+    ("DAC Playback Volume", "126,126"),
+    ("Earpiece Playback Switch", "off"),
+    ("Headphone Playback Switch", "on"),
+    ("Speaker Switch", "on"),
+    ("Main Mic Capture Switch", "on"),
+    ("Main Mic Boost", "2"),
+    ("Main Mic Volume", "11"),
+    ("Headset Mic Capture Switch", "off"),
+    ("Headset Mic Boost", "2"),
+    ("Headset Mic Volume", "11"),
+];
+
+struct J5 {
+    /// which call: an older watcher that still runs stops by itself
+    turn: u32,
+    on: bool,
+    speaker: bool,
+    muted: bool,
+    level: i32,
+}
+
+static J5_NOW: Mutex<J5> = Mutex::new(J5 { turn: 0, on: false, speaker: false, muted: false, level: 4 });
+
+fn j5() -> bool {
+    crate::calls::here()
+}
+
+fn j5_headset() -> bool {
+    Command::new("amixer")
+        .args(["-c", "0", "cget", "iface=CARD,name='Headphone Jack'"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("values=on"))
+}
+
+/// (what the modem is told, the mixer). A headset goes before the earpiece,
+/// the loudspeaker button before both
+fn j5_way(speaker: bool, headset: bool) -> (&'static str, &'static [(&'static str, &'static str)]) {
+    match (speaker, headset) {
+        (true, _) => ("speaker", J5_SPEAKER),
+        (_, true) => ("headset", J5_HEADSET),
+        _ => ("earpiece", J5_EARPIECE),
+    }
+}
+
+fn j5_apply(headset: bool) {
+    let (path, mixer, muted, level) = {
+        let n = J5_NOW.lock().unwrap();
+        if !n.on {
+            return;
+        }
+        let (path, mixer) = j5_way(n.speaker, headset);
+        (path, mixer, n.muted, n.level)
+    };
+    cset(0, mixer);
+    // muted twice: the modem's own switch, and nothing from the microphone
+    cset(0, &[
+        ("Main Mic Capture Switch", if muted || path == "headset" { "off" } else { "on" }),
+        ("Headset Mic Capture Switch", if !muted && path == "headset" { "on" } else { "off" }),
+    ]);
+    crate::calls::order(serde_json::json!({"do": "sound", "path": path, "volume": level, "muted": muted}));
+}
+
+fn j5_start(speaker: bool) {
+    let turn = {
+        let mut n = J5_NOW.lock().unwrap();
+        n.speaker = speaker;
+        if n.on {
+            drop(n);
+            return j5_apply(j5_headset());
+        }
+        n.on = true;
+        n.muted = false;
+        n.turn += 1;
+        n.turn
+    };
+    std::thread::spawn(move || {
+        let raw = ["-t", "raw", "-f", "S16_LE", "-r", "48000", "-c", "2"];
+        let run = |bin: &str, dev: &str, file: &str| {
+            Command::new(bin)
+                .args(["-q", "-D", dev])
+                .args(raw)
+                .arg(file)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok()
+        };
+        let (mut out, mut inp): (Option<Child>, Option<Child>) = (None, None);
+        let mut headset = j5_headset();
+        cset(0, J5_ON);
+        j5_apply(headset);
+        while { let n = J5_NOW.lock().unwrap(); n.on && n.turn == turn } {
+            // the card may still be busy (the ringtone, a video): again
+            // a moment later
+            if !out.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
+                out = run("aplay", "default", "/dev/zero");
+            }
+            if !inp.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
+                inp = run("arecord", "hw:0,0", "/dev/null");
+            }
+            // a headset plugged in or out during the call
+            let h = j5_headset();
+            if h != headset {
+                headset = h;
+                j5_apply(headset);
+            }
+            for _ in 0..5 {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                if !J5_NOW.lock().unwrap().on {
+                    break;
+                }
+            }
+        }
+        for mut c in [out, inp].into_iter().flatten() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        // not if the next call has begun meanwhile
+        if !J5_NOW.lock().unwrap().on {
+            cset(0, J5_OFF);
+        }
+    });
+}
+
+/// The volume keys during a call (0 to 5). Gives the new level
+pub fn louder(dir: i32) -> i32 {
+    let level = {
+        let mut n = J5_NOW.lock().unwrap();
+        n.level = (n.level + dir).clamp(0, 5);
+        n.level
+    };
+    std::thread::spawn(move || crate::calls::order(serde_json::json!({"do": "sound", "volume": level})));
+    level
+}
+
 /// Call audio on, through the earpiece or the loudspeaker. Safe to call again.
 pub fn start(speaker: bool) {
+    if j5() {
+        return j5_start(speaker);
+    }
     let Some((card, dev)) = pcm() else { return };
     let mut h = HOLDER.lock().unwrap();
     if let Some(c) = h.as_mut() {
@@ -160,6 +337,10 @@ pub fn start(speaker: bool) {
 
 /// Earpiece or loudspeaker during the call
 pub fn route(speaker: bool) {
+    if j5() {
+        J5_NOW.lock().unwrap().speaker = speaker;
+        return j5_apply(j5_headset());
+    }
     let Some((card, _)) = pcm() else { return };
     if is_sdm_voice(card) {
         cset(card, if speaker { SDM_SPEAKER_ROUTE } else { SDM_EARPIECE_ROUTE });
@@ -173,6 +354,10 @@ pub fn route(speaker: bool) {
 }
 
 pub fn mute(on: bool) {
+    if j5() {
+        J5_NOW.lock().unwrap().muted = on;
+        return j5_apply(j5_headset());
+    }
     let Some((card, _)) = pcm() else { return };
     if is_sdm_voice(card) {
         cset(card, if on { SDM_MIC_OFF } else { SDM_MIC_ON });
@@ -182,6 +367,11 @@ pub fn mute(on: bool) {
 }
 
 pub fn stop() {
+    if j5() {
+        // its own thread closes the streams and puts the mixer back
+        J5_NOW.lock().unwrap().on = false;
+        return;
+    }
     if let Some(mut c) = HOLDER.lock().unwrap().take() {
         let _ = c.kill();
         let _ = c.wait();
@@ -206,6 +396,25 @@ mod tests {
         let l = "00-00: MultiMedia1 (*) :  : playback 1\n00-01: MultiMedia2 (*) :  : capture 1\n00-04: CS-Voice (*) :  : playback 1 : capture 1\n";
         assert_eq!(voice_pcm(l), Some((0, 4)));
         assert_eq!(voice_pcm("00-00: MultiMedia1 (*) :  : playback 1\n"), None);
+    }
+
+    #[test]
+    fn j5_sound_goes_one_way_at_a_time() {
+        for (speaker, headset, path, on) in [
+            (false, false, "earpiece", "Earpiece Playback Switch"),
+            (false, true, "headset", "Headphone Playback Switch"),
+            (true, true, "speaker", "Speaker Switch"),
+        ] {
+            let (p, m) = j5_way(speaker, headset);
+            assert_eq!(p, path);
+            let open: Vec<&str> = m.iter().filter(|(_, v)| *v == "on").map(|(n, _)| *n).collect();
+            assert_eq!(open, [on]);
+            assert_eq!(m.iter().filter(|(_, v)| *v == "off").count(), 2);
+            // everything a call changes is put back after it
+            for (n, _) in m.iter().chain(J5_ON).filter(|(n, _)| *n != "Earpiece Playback Volume" && *n != "Capture Volume" && *n != "DAC Playback Switch") {
+                assert!(J5_OFF.iter().any(|(o, _)| o == n), "{n} stays changed");
+            }
+        }
     }
 
     #[test]

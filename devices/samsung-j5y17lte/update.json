@@ -1,0 +1,7 @@
+{
+  "version": "0.6.45",
+  "notes": "",
+  "kind": "system",
+  "devices": ["samsung,j5y17lte"],
+  "apps": {}
+}

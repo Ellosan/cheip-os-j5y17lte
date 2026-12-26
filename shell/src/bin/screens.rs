@@ -317,6 +317,81 @@ fn main() {
         ctx.shot("detoxpick-end");
         return;
     }
+    // CHEIP_ONLY=keyboard: Latin, Greek and the emoji, over an app
+    if std::env::var("CHEIP_ONLY").map(|v| v == "keyboard").unwrap_or(false) {
+        let k = ui.global::<cheip_shell::Kbd>();
+        ctx.advance(1500);
+        shell.invoke_unlock();
+        ctx.advance(800);
+        open("notes");
+        ctx.advance(900);
+        shell.set_wl_app(true);
+        shell.set_wl_kb(true);
+        ctx.advance(500);
+        ctx.shot("keyboard-latin");
+        k.set_greek_on(true);
+        k.set_greek(true);
+        ctx.advance(300);
+        ctx.shot("keyboard-greek");
+        k.set_shift(true);
+        k.set_caps(true);
+        ctx.advance(300);
+        ctx.shot("keyboard-greek-caps");
+        k.set_shift(false);
+        k.set_caps(false);
+        k.set_emoji_open(true);
+        let cols = ((w_px() as f32 / 2.0 - 12.0) / 46.0).floor().max(6.0) as i32;
+        for (i, name) in [(0, "recent"), (1, "faces"), (6, "objects"), (8, "flags")] {
+            k.set_emoji_cat(i);
+            k.invoke_emoji_show(i, cols);
+            ctx.advance(300);
+            ctx.shot(&format!("keyboard-emoji-{name}"));
+        }
+        return;
+    }
+    // CHEIP_ONLY=calls: the emergency numbers from the locks, a second call
+    if std::env::var("CHEIP_ONLY").map(|v| v == "calls").unwrap_or(false) {
+        let p = ui.global::<Phone>();
+        ctx.advance(1500);
+        let sys = ui.global::<cheip_shell::Sys>();
+        sys.set_lock_type(1);
+        {
+            // the swipe up that asks for the PIN
+            let (x, h) = (w_px() as f32 / 4.0, h_px() as f32 / 2.0);
+            let left = slint::platform::PointerEventButton::Left;
+            window.dispatch_event(WindowEvent::PointerPressed { position: slint::LogicalPosition::new(x, h * 0.75), button: left });
+            window.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(x, h * 0.3) });
+            window.dispatch_event(WindowEvent::PointerReleased { position: slint::LogicalPosition::new(x, h * 0.3), button: left });
+        }
+        ctx.advance(800);
+        ctx.shot("calls-lock");
+        let sim = ui.global::<cheip_shell::SimG>();
+        sim.set_shown(true);
+        ctx.advance(400);
+        ctx.shot("calls-sim-pin");
+        sim.set_shown(false);
+        cheip_shell::ctl_comm::push_emergency(&ui, "GR");
+        p.set_sos_open(true);
+        ctx.advance(400);
+        ctx.shot("calls-emergency");
+        let (w, h) = (w_px() as f32 / 2.0, h_px() as f32 / 2.0);
+        let at = if w > h { slint::LogicalPosition::new(w * 0.7, 66.0) } else { slint::LogicalPosition::new(w / 2.0, 215.0) };
+        window.dispatch_event(WindowEvent::PointerPressed { position: at, button: slint::platform::PointerEventButton::Left });
+        window.dispatch_event(WindowEvent::PointerReleased { position: at, button: slint::platform::PointerEventButton::Left });
+        ctx.advance(400);
+        ctx.shot("calls-emergency-sure");
+        p.set_sos_open(false);
+        p.invoke_call("2101234567".into());
+        ctx.advance(800);
+
+        for (waiting, name) in [(true, "calls-waiting"), (false, "calls-on-hold")] {
+            p.set_other_name("Marco".into());
+            p.set_other_waiting(waiting);
+            ctx.advance(300);
+            ctx.shot(name);
+        }
+        return;
+    }
     // CHEIP_ONLY=share: the share menu over the browser
     if std::env::var("CHEIP_ONLY").map(|v| v == "share").unwrap_or(false) {
         ctx.advance(1500);

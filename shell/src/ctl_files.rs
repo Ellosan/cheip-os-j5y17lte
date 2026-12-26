@@ -544,6 +544,11 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             crate::ctl_cal::open_path(e.path.clone());
             return;
         }
+        // contacts from another phone
+        if e.kind != Kind::Dir && crate::vcard::is_vcf(&e.name) {
+            crate::ctl_comm::import_contacts(vec![e.path.to_string_lossy().into()]);
+            return;
+        }
         match e.kind {
             Kind::Dir => {
                 if files::allowed(&e.path) {

@@ -571,6 +571,9 @@ export global ContactLabel {
     }
 }
 
+// an emergency number and who answers it
+export struct SosRow { number: string, what: string }
+
 export global Phone {
     in property <bool> modem-ok: false;
     in property <string> modem-label: "Modem not available";
@@ -607,6 +610,9 @@ export global Phone {
     // the saved contact that has this number, with all its numbers (empty name: none)
     callback lookup(string) -> ContactRow;
     callback remove-contact(string);
+    // from and to a .vcf file
+    callback import-contacts();
+    callback export-contacts();
     callback toggle-favorite(string);
     // blocked numbers: calls rejected, texts hidden
     pure callback is-blocked(string) -> bool;
@@ -625,6 +631,17 @@ export global Phone {
     callback set-mute(bool);
     callback set-speaker(bool);
     callback set-hold(bool);
+    // a second line: its name ("" none), and if it waits for an answer
+    // (else it is on hold)
+    in property <string> other-name: "";
+    in property <bool> other-waiting: false;
+    callback decline-other();
+    // emergency numbers, also with the phone or the SIM locked
+    in-out property <bool> sos-open: false;
+    in property <[SosRow]> sos;
+    callback sos-show();
+    // the phone is at the ear: screen off, touches ignored
+    in property <bool> at-ear: false;
     // Country calling code for new numbers (the SIM's country, set when the form opens)
     in-out property <string> prefix: "+39";
     in-out property <string> prefix-cc: "IT";
