@@ -9,8 +9,10 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "qemu/osdep.h"
+#include <math.h>
 #include "system/rtc.h"
 #include "qemu/units.h"
+#include "qemu/cutils.h"
 #include "qemu/error-report.h"
 #include "qemu/bswap.h"
 #include "qemu/timer.h"
@@ -519,7 +521,69 @@ struct RegChip {
     uint8_t r[256], at;
     bool addressed;
     bool rtc;
+    time_t offset;         /* between the phone's clock and the PC's */
+    RegChip *pmic;         /* the clock's alarm goes through the power chip */
+    QEMUTimer *alarm;
+    time_t rang;
+    qemu_irq irq;
 };
+
+/* Power chip: interrupts 1 to 3, cleared by reading, and their masks */
+enum { PMIC_INT1 = 1, PMIC_INT2 = 2, PMIC_INT1M = 4 };
+
+static void pmic_irq(RegChip *s)
+{
+    bool any = false;
+
+    for (int i = 0; i < 3; i++) {
+        any |= s->r[PMIC_INT1 + i] & ~s->r[PMIC_INT1M + i];
+    }
+    qemu_set_irq(s->irq, !any);           /* the line is active low */
+}
+
+/* The clock of the S2MPU05: control, WTSR, update, CAP_SEL, seconds to year */
+enum { RTC_UPDATE = 2, RTC_SEC = 4, RTC_ALARM0 = 11 };
+#define RTC_WUDR BIT(1)
+
+static void rtc_now(RegChip *s, uint8_t *r)
+{
+    struct tm t;
+
+    qemu_get_timedate(&t, s->offset);
+    r[0] = t.tm_sec;
+    r[1] = t.tm_min;
+    r[2] = t.tm_hour;
+    r[3] = 1 << t.tm_wday;
+    r[4] = t.tm_mday;
+    r[5] = t.tm_mon + 1;
+    r[6] = t.tm_year - 100;
+}
+
+/* The alarm rings when every field with its bit 7 set is the same as now */
+static void rtc_alarm(void *opaque)
+{
+    RegChip *s = opaque;
+    const uint8_t *a = s->r + RTC_ALARM0;
+    uint8_t now[7];
+    bool set = false, same = true;
+    time_t second = qemu_clock_get_ms(QEMU_CLOCK_HOST) / 1000;
+
+    rtc_now(s, now);
+    for (int i = 0; i < 7; i++) {
+        if (a[i] & 0x80) {
+            set = true;
+            same &= (a[i] & (i == 2 ? 0x1f : 0x7f)) == now[i];
+        }
+    }
+    if (set && same && s->rang != second) {
+        s->rang = second;
+        s->pmic->r[PMIC_INT2] |= BIT(2);
+        pmic_irq(s->pmic);
+    }
+    if (set) {
+        timer_mod(s->alarm, qemu_clock_get_ms(QEMU_CLOCK_HOST) + 100);
+    }
+}
 
 static int rc_event(I2CSlave *i2c, enum i2c_event e)
 {
@@ -529,16 +593,7 @@ static int rc_event(I2CSlave *i2c, enum i2c_event e)
         s->addressed = false;
     }
     if (e == I2C_START_RECV && s->rtc) {
-        struct tm t;
-        qemu_get_timedate(&t, 0);
-        /* S2MPS15 RTC: control, update, then seconds to year from 0x02 */
-        s->r[0x02] = t.tm_sec;
-        s->r[0x03] = t.tm_min;
-        s->r[0x04] = t.tm_hour;
-        s->r[0x05] = 1 << t.tm_wday;
-        s->r[0x06] = t.tm_mday;
-        s->r[0x07] = t.tm_mon + 1;
-        s->r[0x08] = t.tm_year - 100;
+        rtc_now(s, s->r + RTC_SEC);
     }
     return 0;
 }
@@ -550,10 +605,27 @@ static int rc_send(I2CSlave *i2c, uint8_t v)
     if (!s->addressed) {
         s->at = v;
         s->addressed = true;
-    } else {
-        /* the RTC's update bits clear themselves */
-        s->r[s->at] = s->rtc && s->at == 1 ? 0 : v;
-        s->at++;
+        return 0;
+    }
+    if (s->rtc && s->at == RTC_UPDATE) {
+        if (v & RTC_WUDR) {               /* take over the time written */
+            uint8_t *r = s->r + RTC_SEC;
+            struct tm t = {
+                .tm_sec = r[0] & 0x7f, .tm_min = r[1] & 0x7f,
+                .tm_hour = r[2] & 0x1f, .tm_mday = r[4] & 0x1f,
+                .tm_mon = (r[5] & 0x0f) - 1, .tm_year = (r[6] & 0x7f) + 100,
+            };
+            s->offset = qemu_timedate_diff(&t);
+        }
+        timer_mod(s->alarm, qemu_clock_get_ms(QEMU_CLOCK_HOST));
+        v = 0;                            /* the bits clear themselves */
+    }
+    if (!s->rtc && s->at >= PMIC_INT1 && s->at < PMIC_INT1M) {
+        v = s->r[s->at] & ~v;
+    }
+    s->r[s->at++] = v;
+    if (!s->rtc) {
+        pmic_irq(s);
     }
     return 0;
 }
@@ -561,7 +633,26 @@ static int rc_send(I2CSlave *i2c, uint8_t v)
 static uint8_t rc_recv(I2CSlave *i2c)
 {
     RegChip *s = J5_REGCHIP(i2c);
-    return s->r[s->at++];
+    uint8_t v = s->r[s->at];
+
+    if (!s->rtc && s->at >= PMIC_INT1 && s->at < PMIC_INT1M) {
+        s->r[s->at] = 0;
+        pmic_irq(s);
+    }
+    s->at++;
+    return v;
+}
+
+static void rc_realize(DeviceState *dev, Error **errp)
+{
+    RegChip *s = J5_REGCHIP(dev);
+
+    if (s->rtc) {
+        s->alarm = timer_new_ms(QEMU_CLOCK_HOST, rtc_alarm, s);
+    } else {
+        qdev_init_gpio_out(dev, &s->irq, 1);
+        memset(s->r + PMIC_INT1M, 0xff, 3);
+    }
 }
 
 static const Property rc_properties[] = {
@@ -575,6 +666,7 @@ static void rc_class_init(ObjectClass *klass, const void *data)
     k->event = rc_event;
     k->send = rc_send;
     k->recv = rc_recv;
+    DEVICE_CLASS(klass)->realize = rc_realize;
     device_class_set_props(DEVICE_CLASS(klass), rc_properties);
 }
 
@@ -761,6 +853,8 @@ static void io_pin(void *opaque, int n, int on)
     eint_update(s);
 }
 
+static const hwaddr mmu[] = { 0x12c90000, 0x14470000, 0x14860000 };
+
 static uint64_t io_read(void *opaque, hwaddr off, unsigned size)
 {
     IoState *s = opaque;
@@ -773,6 +867,14 @@ static uint64_t io_read(void *opaque, hwaddr off, unsigned size)
     memcpy(&v, s->mem + off, size);
     if (a >= ALIVE_BASE + 0x40 && a < ALIVE_BASE + 0xa0 && (a & 0x1f) == 4) {
         return s->level[(a - ALIVE_BASE - 0x40) / 0x20];
+    }
+    for (int i = 0; i < ARRAY_SIZE(mmu); i++) {
+        if (a == mmu[i] + 0x34) {         /* memory mapping units: version 5 */
+            return 0x50000000;
+        }
+        if (a == mmu[i] + 0x08) {         /* blocked when asked to be */
+            return (*io_reg(s, mmu[i]) & 7) == 7;
+        }
     }
     if (a == 0x13600000 + 0xc70c) {       /* USB: stopped unless running */
         v = *io_reg(s, 0x1360c704) & BIT(31) ? 0 : BIT(22);
@@ -879,31 +981,196 @@ static void io_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(DEVICE_CLASS(klass), io_reset);
 }
 
-/* ---- Screen: the memory the bootloader hands over ---- */
+/*
+ * ---- The display: controller (DECON), memory mapping unit, DSI link, panel ----
+ *
+ * The bootloader leaves it running on its own picture at FB_BASE. Linux's
+ * simple framebuffer draws into that; the real display driver takes it over.
+ */
 
 #define TYPE_J5_SCREEN "j5-screen"
 OBJECT_DECLARE_SIMPLE_TYPE(ScreenState, J5_SCREEN)
 
+#define DECON_BASE     0x14830000
+#define DECON_MMU      0x14860000
+#define DSIM_BASE      0x14800000
+#define PANEL_LINES    1304             /* in each frame, with the pauses */
+
+enum {
+    D_VIDCON0 = 0x00, D_SHADOWCON = 0x30, D_WINCON = 0x50, D_WHOLE = 0x130,
+    D_OFFSET = 0x170, D_OSD = 0x230, D_INTCON0 = 0x500, D_INTCON1 = 0x504,
+    D_VIDTCON4 = 0x620, D_UPDATE = 0x710, D_BUF = 0x880, D_SIZE = 0x900,
+};
+enum {
+    M_LINK = 0x04, M_DPHY = 0x08, M_SWRST = 0x0c, M_INTSRC = 0x34,
+    M_INTMSK = 0x38, M_HEADER = 0x3c, M_PAYLOAD = 0x40, M_FIFO = 0x4c,
+};
+
 struct ScreenState {
     SysBusDevice parent_obj;
+    MemoryRegion decon, dsim;
+    IoState *io;
     QemuConsole *con;
-    bool shown;
+    QEMUTimer *vsync;
+    qemu_irq irq_decon, irq_dsim;
+    uint32_t r[D_SIZE / 4];             /* as written */
+    uint32_t on[D_SIZE / 4];            /* as shown, latched at a vsync */
+    uint32_t m[0x100 / 4];
+    uint8_t cmd[256];                   /* the panel command being sent */
+    unsigned cmd_len;
+    bool awake, lit, fault_told;
+    uint32_t aid;                       /* lines without light in a frame */
+    uint8_t dim[256];
+    uint32_t dim_aid;
 };
+
+/* What the controller sees at an address, through its mapping unit */
+static bool decon_translate(ScreenState *s, uint32_t va, hwaddr *pa)
+{
+    uint32_t ent, pt;
+
+    if (!(*io_reg(s->io, DECON_MMU) & 1)) {
+        *pa = va;
+        return true;
+    }
+    pt = *io_reg(s->io, DECON_MMU + 0x0c);
+    ent = address_space_ldl_le(&address_space_memory,
+                               ((hwaddr)pt << 12) + (va >> 20) * 4,
+                               MEMTXATTRS_UNSPECIFIED, NULL);
+    if ((ent & 3) == 2) {
+        *pa = (((hwaddr)ent << 4) & ~0xfffffULL) | (va & 0xfffff);
+        return true;
+    }
+    if ((ent & 3) == 1) {
+        ent = address_space_ldl_le(&address_space_memory,
+                                   ((hwaddr)(ent & ~0x3fu) << 4) +
+                                   ((va >> 12) & 0xff) * 4,
+                                   MEMTXATTRS_UNSPECIFIED, NULL);
+        if (ent & 2) {
+            *pa = (((hwaddr)ent << 4) & ~0xfffULL) | (va & 0xfff);
+            return true;
+        }
+        if (ent & 1) {
+            *pa = (((hwaddr)ent << 4) & ~0xffffULL) | (va & 0xffff);
+            return true;
+        }
+    }
+    if (!s->fault_told) {
+        error_report("j5: the display reads unmapped memory at %#x", va);
+        s->fault_told = true;
+    }
+    return false;
+}
+
+static void decon_fetch(ScreenState *s, uint32_t va, void *to, uint32_t n)
+{
+    while (n) {
+        uint32_t k = MIN(n, 0x1000 - (va & 0xfff));
+        hwaddr pa;
+
+        if (decon_translate(s, va, &pa)) {
+            address_space_read(&address_space_memory, pa,
+                               MEMTXATTRS_UNSPECIFIED, to, k);
+        } else {
+            memset(to, 0, k);
+        }
+        va += k;
+        to += k;
+        n -= k;
+    }
+}
+
+static uint32_t decon_pixel(uint32_t v, int format)
+{
+    switch (format) {
+    case 0: case 4:                       /* ARGB, xRGB */
+        return v;
+    case 1: case 5:                       /* ABGR, xBGR */
+        return (v & 0xff00ff00) | (v & 0xff) << 16 | (v >> 16 & 0xff);
+    case 2: case 6:                       /* RGBA, RGBx */
+        return v >> 8 | v << 24;
+    case 3: case 7:                       /* BGRA, BGRx */
+        return bswap32(v);
+    default:                              /* RGB565 */
+        return 0xff000000 | (v & 0xf800) << 8 | (v & 0xe000) << 3 |
+               (v & 0x07e0) << 5 | (v & 0x0600) >> 1 |
+               (v & 0x1f) << 3 | (v & 0x1c) >> 2;
+    }
+}
+
+/* One line of all the windows */
+static void decon_line(ScreenState *s, int y, uint32_t *line)
+{
+    memset(line, 0, FB_W * 4);
+    for (int w = 0; w < 3; w++) {
+        uint32_t con = s->on[D_WINCON / 4 + w];
+        uint32_t a = s->on[D_OSD / 4 + 8 * w], b = s->on[D_OSD / 4 + 8 * w + 1];
+        int left = a >> 13 & 0x1fff, top = a & 0x1fff;
+        int right = b >> 13 & 0x1fff, bottom = b & 0x1fff;
+        int format = con >> 2 & 0xf, cpp = format == 8 ? 2 : 4;
+        uint32_t whole = s->on[D_WHOLE / 4 + 2 * w] & 0x1fff;
+        uint32_t ox = s->on[D_OFFSET / 4 + 2 * w] & 0x1fff;
+        uint32_t oy = s->on[D_OFFSET / 4 + 2 * w + 1] & 0x1fff;
+        uint32_t src[FB_W];
+        int n;
+
+        right = MIN(right, FB_W - 1);
+        n = right - left + 1;
+        if (!(con & 1) || y < top || y > bottom || n <= 0) {
+            continue;
+        }
+        decon_fetch(s, s->on[D_BUF / 4 + 4 * w] +
+                    ((oy + y - top) * whole + ox) * cpp, src, n * cpp);
+        for (int x = n - 1; x >= 0; x--) {
+            uint32_t v = decon_pixel(cpp == 2 ? ((uint16_t *)src)[x] : src[x],
+                                     format);
+            uint32_t *to = &line[left + x];
+
+            if (w && (con & BIT(8)) && v >> 24 != 0xff) {
+                uint32_t q = 255 - (v >> 24), o = *to;  /* premultiplied */
+                uint32_t rb = (o & 0xff00ff) * q, g = (o >> 8 & 0xff) * q;
+                rb = ((rb + 0x800080 + (rb >> 8 & 0xff00ff)) >> 8) & 0xff00ff;
+                g = (g + 128 + (g >> 8)) >> 8;
+                *to = (v & 0xffffff) + rb + (g << 8);
+            } else {
+                *to = v;
+            }
+        }
+    }
+}
 
 static void screen_update(void *opaque)
 {
     ScreenState *s = opaque;
     DisplaySurface *d = qemu_console_surface(s->con);
+    bool show = (s->r[D_VIDCON0 / 4] & 2) && s->awake && s->lit;
     uint32_t line[FB_W];
 
     if (surface_width(d) != FB_W || surface_height(d) != FB_H) {
         qemu_console_resize(s->con, FB_W, FB_H);
         d = qemu_console_surface(s->con);
     }
+    if (s->aid != s->dim_aid) {
+        double f = pow(1.0 - MIN(s->aid, PANEL_LINES) / (double)PANEL_LINES,
+                       1 / 2.2);
+        for (int i = 0; i < 256; i++) {
+            s->dim[i] = i * f + 0.5;
+        }
+        s->dim_aid = s->aid;
+    }
     for (int y = 0; y < FB_H; y++) {
         uint8_t *to = surface_data(d) + y * surface_stride(d);
-        address_space_read(&address_space_memory, FB_BASE + y * sizeof(line),
-                           MEMTXATTRS_UNSPECIFIED, line, sizeof(line));
+
+        if (show) {
+            decon_line(s, y, line);
+            for (int x = 0; x < FB_W; x++) {
+                uint32_t v = line[x];
+                line[x] = 0xff000000 | s->dim[v >> 16 & 0xff] << 16 |
+                          s->dim[v >> 8 & 0xff] << 8 | s->dim[v & 0xff];
+            }
+        } else {
+            memset(line, 0, sizeof(line));
+        }
         if (memcmp(to, line, sizeof(line))) {
             memcpy(to, line, sizeof(line));
             dpy_gfx_update(s->con, 0, y, FB_W, 1);
@@ -915,10 +1182,211 @@ static const GraphicHwOps screen_ops = {
     .gfx_update = screen_update,
 };
 
-static void screen_realize(DeviceState *dev, Error **errp)
+static void decon_irq(ScreenState *s)
+{
+    uint32_t en = s->r[D_INTCON0 / 4];
+
+    qemu_set_irq(s->irq_decon, (en & 1) && (en & BIT(11)) &&
+                 (s->r[D_INTCON1 / 4] & 2));
+}
+
+static void decon_arm(ScreenState *s)
+{
+    if ((s->r[D_VIDCON0 / 4] & 2) && !timer_pending(s->vsync) &&
+        ((s->r[D_UPDATE / 4] & 1) || (s->r[D_INTCON0 / 4] & 1))) {
+        int64_t frame = NANOSECONDS_PER_SECOND / 60;
+        int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        timer_mod(s->vsync, (now / frame + 1) * frame);
+    }
+}
+
+static void decon_vsync(void *opaque)
+{
+    ScreenState *s = opaque;
+
+    /* the new settings, once no window is being changed */
+    if ((s->r[D_UPDATE / 4] & 1) && !(s->r[D_SHADOWCON / 4] >> 8 & 7)) {
+        s->r[D_UPDATE / 4] &= ~1;
+        memcpy(s->on, s->r, sizeof(s->on));
+        if (!(s->r[D_VIDCON0 / 4] & 1)) { /* a stop, asked for this frame */
+            s->r[D_VIDCON0 / 4] &= ~6;
+        }
+    }
+    s->r[D_INTCON1 / 4] |= 2;
+    decon_irq(s);
+    decon_arm(s);
+}
+
+static uint64_t decon_read(void *opaque, hwaddr a, unsigned size)
+{
+    ScreenState *s = opaque;
+    return a < D_SIZE ? s->r[a / 4] : 0;
+}
+
+static void decon_write(void *opaque, hwaddr a, uint64_t v, unsigned size)
+{
+    ScreenState *s = opaque;
+
+    if (a >= D_SIZE) {
+        return;
+    }
+    switch (a) {
+    case D_VIDCON0:
+        if (v & BIT(28)) {                /* reset, over at once */
+            s->r[0] = 0;
+            s->r[D_UPDATE / 4] = s->r[D_INTCON0 / 4] = 0;
+            s->r[D_INTCON1 / 4] = 0;
+            break;
+        }
+        /* on when both bits are; off only at the end of a frame */
+        s->r[0] = (v & ~6) | ((v & 3) == 3 ? 6 : s->r[0] & 6);
+        break;
+    case D_INTCON1:
+        s->r[a / 4] &= ~v;
+        break;
+    default:
+        s->r[a / 4] = v;
+    }
+    decon_irq(s);
+    decon_arm(s);
+}
+
+/* A command arrived at the panel's controller, the S6E8AA5X01 */
+static void panel_command(ScreenState *s, const uint8_t *c, unsigned n)
+{
+    switch (n ? c[0] : 0) {
+    case 0x10:
+        s->awake = false;
+        break;
+    case 0x11:
+        s->awake = true;
+        break;
+    case 0x28:
+        s->lit = false;
+        break;
+    case 0x29:
+        s->lit = true;
+        break;
+    case 0xb2:
+        if (n >= 3) {
+            s->aid = c[1] << 8 | c[2];
+        }
+        break;
+    }
+}
+
+static void dsim_irq(ScreenState *s)
+{
+    qemu_set_irq(s->irq_dsim, !!(s->m[M_INTSRC / 4] & ~s->m[M_INTMSK / 4]));
+}
+
+static uint64_t dsim_read(void *opaque, hwaddr a, unsigned size)
+{
+    ScreenState *s = opaque;
+
+    switch (a) {
+    case M_LINK:
+        return BIT(24);                   /* the PLL is stable */
+    case M_DPHY:
+        return 0xf | BIT(8) | BIT(10);
+    case M_FIFO:                          /* always empty */
+        return (s->m[a / 4] & 0x1f) | BIT(8) | BIT(10) | BIT(24);
+    }
+    return a < 0x100 ? s->m[a / 4] : 0;
+}
+
+static void dsim_write(void *opaque, hwaddr a, uint64_t v, unsigned size)
+{
+    ScreenState *s = opaque;
+
+    if (a >= 0x100) {
+        return;
+    }
+    switch (a) {
+    case M_SWRST:
+        if (v & (BIT(0) | BIT(16))) {
+            s->m[M_INTSRC / 4] |= BIT(30);
+            s->cmd_len = 0;
+        }
+        break;
+    case M_INTSRC:
+        s->m[a / 4] &= ~v;
+        break;
+    case M_PAYLOAD:
+        if (s->cmd_len + 4 <= sizeof(s->cmd)) {
+            stl_le_p(s->cmd + s->cmd_len, v);
+            s->cmd_len += 4;
+        }
+        break;
+    case M_HEADER: {
+        uint8_t type = v & 0x3f, two[2] = { v >> 8, v >> 16 };
+
+        if (type == 0x05 || type == 0x15) {
+            panel_command(s, two, type == 0x15 ? 2 : 1);
+        } else if (type == 0x39) {
+            panel_command(s, s->cmd, MIN(v >> 8 & 0xffff, s->cmd_len));
+        }
+        s->cmd_len = 0;
+        s->m[M_INTSRC / 4] |= BIT(29) | BIT(28);
+        break;
+    }
+    default:
+        s->m[a / 4] = v;
+    }
+    dsim_irq(s);
+}
+
+static const MemoryRegionOps decon_ops = {
+    .read = decon_read, .write = decon_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .impl = { .min_access_size = 4, .max_access_size = 4 },
+};
+static const MemoryRegionOps dsim_ops = {
+    .read = dsim_read, .write = dsim_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .impl = { .min_access_size = 4, .max_access_size = 4 },
+};
+
+/* As the bootloader leaves it: running, showing FB_BASE at full brightness */
+static void screen_reset(DeviceState *dev)
 {
     ScreenState *s = J5_SCREEN(dev);
 
+    timer_del(s->vsync);
+    memset(s->r, 0, sizeof(s->r));
+    memset(s->m, 0, sizeof(s->m));
+    s->m[M_INTMSK / 4] = 0xb337ffff;
+    s->cmd_len = 0;
+    s->r[D_VIDCON0 / 4] = 7;
+    s->r[D_WINCON / 4] = 1 | 4 << 2;
+    s->r[D_WHOLE / 4] = FB_W;
+    s->r[D_WHOLE / 4 + 1] = FB_H;
+    s->r[D_OSD / 4 + 1] = (FB_W - 1) << 13 | (FB_H - 1);
+    s->r[D_VIDTCON4 / 4] = (FB_H - 1) << 16 | (FB_W - 1);
+    s->r[D_BUF / 4] = FB_BASE;
+    memcpy(s->on, s->r, sizeof(s->on));
+    s->awake = s->lit = true;
+    s->fault_told = false;
+    s->aid = 0x0f;
+    s->dim_aid = ~0u;
+    qemu_irq_lower(s->irq_decon);
+    qemu_irq_lower(s->irq_dsim);
+}
+
+static void screen_realize(DeviceState *dev, Error **errp)
+{
+    ScreenState *s = J5_SCREEN(dev);
+    SysBusDevice *b = SYS_BUS_DEVICE(dev);
+
+    memory_region_init_io(&s->decon, OBJECT(s), &decon_ops, s, "j5-decon",
+                          0x8000);
+    memory_region_init_io(&s->dsim, OBJECT(s), &dsim_ops, s, "j5-dsim",
+                          0x1000);
+    sysbus_init_mmio(b, &s->decon);
+    sysbus_init_mmio(b, &s->dsim);
+    sysbus_init_irq(b, &s->irq_decon);
+    sysbus_init_irq(b, &s->irq_dsim);
+    s->vsync = timer_new_ns(QEMU_CLOCK_VIRTUAL, decon_vsync, s);
     s->con = graphic_console_init(dev, 0, &screen_ops, s);
     qemu_console_resize(s->con, FB_W, FB_H);
 }
@@ -926,6 +1394,7 @@ static void screen_realize(DeviceState *dev, Error **errp)
 static void screen_class_init(ObjectClass *klass, const void *data)
 {
     DEVICE_CLASS(klass)->realize = screen_realize;
+    device_class_set_legacy_reset(DEVICE_CLASS(klass), screen_reset);
 }
 
 /* ---- The board and its bootloader ---- */
@@ -972,7 +1441,7 @@ static void boot_text(const char *text, uint32_t colour)
     int y = 480;
 
     for (const char *p = text; *p;) {
-        const char *e = strchrnul(p, '\n');
+        const char *e = qemu_strchrnul(p, '\n');
         int x = (FB_W - (e - p) * 24) / 2;
         for (; p < e; p++, x += 24) {
             for (int f = 0; f < ARRAY_SIZE(font); f++) {
@@ -1231,7 +1700,7 @@ static void j5_init(MachineState *machine)
     J5Machine *m = J5_MACHINE(machine);
     MemoryRegion *sys = get_system_memory();
     DeviceState *gic, *d, *io;
-    I2CSlave *chip;
+    I2CSlave *chip, *pmic;
     static const hwaddr mmc[] = { 0x13540000, 0x13550000, 0x13560000 };
     static const int key_pin[] = { 0, 15, 16, 17 };
 
@@ -1302,9 +1771,11 @@ static void j5_init(MachineState *machine)
 
     /* the power chip and its clock */
     d = j5_i2c(0x10510000, SPI(0x173), TYPE_J5_HSI2C);
-    i2c_slave_create_simple(J5_HSI2C(d)->bus, TYPE_J5_REGCHIP, 0x66);
-    chip = i2c_slave_new(TYPE_J5_REGCHIP, 0x68);
+    pmic = i2c_slave_create_simple(J5_HSI2C(d)->bus, TYPE_J5_REGCHIP, 0x66);
+    qdev_connect_gpio_out(DEVICE(pmic), 0, qdev_get_gpio_in(io, 2));
+    chip = i2c_slave_new(TYPE_J5_REGCHIP, 0x06);
     qdev_prop_set_bit(DEVICE(chip), "rtc", true);
+    J5_REGCHIP(chip)->pmic = J5_REGCHIP(pmic);
     i2c_slave_realize_and_unref(chip, J5_HSI2C(d)->bus, &error_fatal);
 
     d = j5_i2c(0x13890000, SPI(0x1ae), "exynos4210.i2c");
@@ -1339,7 +1810,12 @@ static void j5_init(MachineState *machine)
     }
 
     d = qdev_new(TYPE_J5_SCREEN);
+    J5_SCREEN(d)->io = m->io;
     sysbus_realize_and_unref(SYS_BUS_DEVICE(d), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(d), 0, DECON_BASE);
+    sysbus_mmio_map(SYS_BUS_DEVICE(d), 1, DSIM_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(d), 0, SPI(0xca));
+    sysbus_connect_irq(SYS_BUS_DEVICE(d), 1, SPI(0xcf));
     qemu_input_handler_register(io, &key_handler);
     qemu_register_reset(j5_start, m);
 }
