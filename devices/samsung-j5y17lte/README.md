@@ -34,6 +34,7 @@ before, so a boot that fails points at one change:
 4. Then the same with the `j5-cheip-*` images.
 
 The password in these images (`147147`) is public: change it with `passwd`.
+Remote login (SSH) takes a password only over the USB cable.
 After a crash, TWRP or the next boot may have the kernel's last messages in
 `/sys/fs/pstore`.
 

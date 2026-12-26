@@ -408,7 +408,10 @@ fn ring(ui: &AppWindow, kind: &str, label: &str, title: &str) {
     let g = ui.global::<Clock>();
     g.set_ring_kind(kind.into());
     g.set_ring_label(label.into());
-    g.set_ring_time(if kind == "timer" { title.into() } else { ui.global::<Sys>().get_time() });
+    // the alarm shows the running clock (AlarmOverlay), brought up to date now:
+    // it stood still at the minute before the one it rang at
+    crate::controller::push_clock(ui, Local::now().naive_local());
+    g.set_ring_time(if kind == "timer" { title.into() } else { "".into() });
     g.set_ringing(true);
     // on screen at once: it stayed black until the power key was pressed
     crate::controller::wake_screen();

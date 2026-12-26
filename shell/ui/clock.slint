@@ -539,7 +539,7 @@ export component AlarmOverlay inherits Rectangle {
     StatusBar { y: 0; width: parent.width; }
     Icon { x: (root.lw - 36px) / 2; y: root.top; d: Clock.ring-kind == "timer" ? Icons.hourglass-f : Icons.alarm-f; size: 36px; tint: Theme.primary; }
     Text { x: 0; y: root.top + 46px; width: root.lw; text: Clock.ring-label; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 18px; horizontal-alignment: center; }
-    Text { x: 0; y: root.top + 76px; width: root.lw; text: Clock.ring-time; color: Theme.on-surface; font-family: Theme.display; font-size: root.land ? 84px : 96px; font-weight: 500; horizontal-alignment: center; }
+    Text { x: 0; y: root.top + 76px; width: root.lw; text: Clock.ring-kind == "timer" ? Clock.ring-time : Sys.time; color: Theme.on-surface; font-family: Theme.display; font-size: root.land ? 84px : 96px; font-weight: 500; horizontal-alignment: center; }
     // anelli che pulsano dietro al pulsante Stop
     for k[i] in 3: Rectangle {
         property <float> t: mod(root.pulse + i / 3, 1);
