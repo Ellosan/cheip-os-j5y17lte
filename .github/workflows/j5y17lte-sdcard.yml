@@ -1,0 +1,47 @@
+name: Galaxy J5 2017, Cheip OS on a microSD card
+
+on:
+  push:
+    branches: [j5y17lte-emulator]
+    paths:
+      - .github/workflows/j5y17lte-sdcard.yml
+      - devices/samsung-j5y17lte/sdcard/**
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: j5y17lte-sdcard
+  cancel-in-progress: true
+
+env:
+  SD: devices/samsung-j5y17lte/sdcard
+
+jobs:
+  card:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Cheip OS images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir images
+          gh run download "$(cat "$SD/images.txt")" -R "$GITHUB_REPOSITORY" -n j5-linux-7.3-cheip -D images
+          cd images && sha256sum -c SHA256SUMS
+      - name: Card and start images
+        run: |
+          mkdir out
+          sudo python3 "$SD/make-sdcard.py" images out/package
+          sudo chown -R "$(id -u)" out
+          cp "$SD"/*.txt out/package/ && rm out/package/images.txt
+          cd out/package && sha256sum *.xz odin/* > SHA256SUMS && ls -lR && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cheip-os-microsd
+          path: out/package
+          compression-level: 0
