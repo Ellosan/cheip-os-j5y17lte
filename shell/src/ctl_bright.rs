@@ -19,9 +19,36 @@ fn iio_dir() -> Option<std::path::PathBuf> {
 
 /// Lux from IIO, else from iio-sensor-proxy (a DSP's light sensor)
 fn lux() -> Option<f32> {
-    let Some(dir) = iio_dir() else { return crate::sensorproxy::light_lux() };
-    let read = |f: &str| std::fs::read_to_string(dir.join(f)).ok().and_then(|v| v.trim().parse::<f32>().ok());
-    read("in_illuminance_input").or_else(|| read("in_illuminance_raw"))
+    if iio_dir().is_none() {
+        return crate::sensorproxy::light_lux();
+    }
+    *LUX.lock().unwrap()
+}
+
+/// The last reading of an IIO sensor. Some sleep between readings and take a
+/// tenth of a second to answer: never read on the interface thread
+static LUX: std::sync::Mutex<Option<f32>> = std::sync::Mutex::new(None);
+static READING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Read the light in the background, then set the brightness
+fn adjust() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let Some(ui) = ui_handle() else { return };
+    if !ui.global::<Sys>().get_auto_bright() {
+        return;
+    }
+    let dir = if ui.global::<Shell>().get_screen_off() { None } else { iio_dir() };
+    let Some(dir) = dir else { return settle() };
+    if READING.swap(true, Relaxed) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).ok().and_then(|v| v.trim().parse::<f32>().ok());
+        let v = read("in_illuminance_input").or_else(|| read("in_illuminance_raw"));
+        *LUX.lock().unwrap() = v;
+        READING.store(false, Relaxed);
+        let _ = slint::invoke_from_event_loop(settle);
+    });
 }
 
 /// 0..1 from the light (lux) or the clock
@@ -59,7 +86,7 @@ pub fn user_moved(v: f32) {
 }
 
 /// Move smoothly to the brightness the curve wants
-fn adjust() {
+fn settle() {
     let Some(ui) = ui_handle() else { return };
     if !ui.global::<Sys>().get_auto_bright() {
         return;

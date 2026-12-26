@@ -301,7 +301,25 @@ pub fn push(ui: &AppWindow, st: &State) {
     );
 }
 
+/// Music, radio and podcasts wait while there is a call, then go on
+fn hush(call: bool) {
+    thread_local! { static WAITS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    let Some(ui) = crate::controller::ui_handle() else { return };
+    let a = ui.global::<crate::Audio>();
+    if call && a.get_playing() {
+        WAITS.with(|w| w.set(true));
+        a.invoke_toggle();
+    } else if !call && WAITS.with(|w| w.replace(false)) && !a.get_playing() && a.get_active() {
+        a.invoke_toggle();
+    }
+}
+
 fn show_call(ui: &AppWindow, st: &mut State) {
+    if st.live {
+        let call = st.call.is_some();
+        // once this borrow of the state is over: the player needs it too
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || hush(call));
+    }
     let ringing_now = st.call.as_ref().map(|c| c.incoming && c.answered_at.is_none()).unwrap_or(false);
     if ringing_now && !st.call.as_ref().is_some_and(|c| c.silenced) {
         crate::controller::start_ring(st);
