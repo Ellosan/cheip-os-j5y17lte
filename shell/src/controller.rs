@@ -2547,7 +2547,7 @@ pub fn notes_resort(ui: &AppWindow) {
     }
 }
 
-fn push_notes(ui: &AppWindow, st: &State) {
+pub fn push_notes(ui: &AppWindow, st: &State) {
     let mut list = st.store.sorted_notes(st.note_filter == 1);
     // by title when chosen in the app's settings; pinned notes stay first
     if st.store.data.prefs.get("notes_sort").map(|v| v == "1").unwrap_or(false) {
@@ -4193,10 +4193,9 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         s.note_filter = f;
         push_notes(&ui, &s);
     }));
+    notes.on_typing(|id, title, body| crate::notes::typing(id, &title, &body));
     notes.on_save(with!(ui, st, |ui, s, id, title, body| {
-        let title = if title.trim().is_empty() { SharedString::from("Untitled") } else { title };
-        s.store.upsert_note(id, &title, &body, Local::now().timestamp());
-        s.store.save();
+        crate::notes::leave(&mut s.store, id, &title, &body);
         push_notes(&ui, &s);
     }));
     notes.on_toggle_pin(with!(ui, st, |ui, s, id| {
@@ -4205,11 +4204,14 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         push_notes(&ui, &s);
     }));
     notes.on_remove(with!(ui, st, |ui, s, id| {
+        crate::notes::forget();
         s.store.remove_note(id);
         s.store.save();
         push_notes(&ui, &s);
     }));
     notes.on_open(with!(ui, st, |ui, s, id| {
+        crate::notes::write(&mut s.store);
+        crate::notes::forget();
         push_open_note(&ui, &s, id);
     }));
     {

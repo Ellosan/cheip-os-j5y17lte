@@ -447,7 +447,7 @@ export component NotesApp inherits Rectangle {
         if (root.list-open) {
             Notes.set-title(root.editing, lt.text);
             Notes.close-list(root.editing);
-        } else if (t.text != "" || b.text != "") {
+        } else {
             Notes.save(root.editing, t.text, b.text);
         }
         root.edit-idx = -1;
@@ -566,6 +566,7 @@ export component NotesApp inherits Rectangle {
             visible: !root.list-open;
             color: Theme.on-surface; font-family: Theme.display; font-weight: 500; font-size: 28px;
             single-line: true;
+            edited => { Notes.typing(root.editing, t.text, b.text); }
         }
         if !root.list-open && t.text == "": Text {
             x: 20px; y: 92px; height: 40px; vertical-alignment: center; text: @tr("Title");
@@ -576,6 +577,7 @@ export component NotesApp inherits Rectangle {
             visible: !root.list-open;
             color: Theme.on-surface; font-family: Theme.body; font-size: 16px;
             single-line: false; wrap: word-wrap;
+            edited => { Notes.typing(root.editing, t.text, b.text); }
         }
         if !root.list-open && b.text == "": Text {
             x: 20px; y: 140px; text: @tr("Note"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 16px;

@@ -448,6 +448,9 @@ export global Notes {
     in property <int> rows: 3;
     in-out property <int> filter: 0;
     callback set-filter(int);
+    // the note as it is now: at each key, and on leaving the editor. Rust
+    // writes it a second after the last key, however the app is left
+    callback typing(int, string, string);
     callback save(int, string, string);
     callback toggle-pin(int);
     callback remove(int);
