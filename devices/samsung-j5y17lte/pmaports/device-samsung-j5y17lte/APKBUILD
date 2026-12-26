@@ -3,7 +3,7 @@
 maintainer="Ellosan <Ellosan@users.noreply.github.com>"
 pkgname=device-samsung-j5y17lte
 pkgdesc="Samsung Galaxy J5 (2017) (SM-J530F)"
-pkgver=9
+pkgver=10
 pkgrel=0
 url="https://github.com/Ellosan/cheip-os-j5y17lte"
 license="MIT AND GPL-2.0-only"
@@ -65,7 +65,7 @@ package() {
 }
 
 sha512sums="
-41f2e85313cfd39797c8afd93b7fec5b52c50a8f87a6d655ada2eaa5657c4559cfad6930afccd3817a0968be56db7d492c7a88adcd63eb0cffe173277b152e3c  deviceinfo
+df6409b4aca359d1fa0d779f44f9f339f0a4aa03565a067f03d22ffa998a90d4fddd052b0c59ac68ce3049ff56f409ffcc86d435a024de860a908dc98a4be367  deviceinfo
 64ff386167dbea995fe1e4760a73b432a0b77d4e3a7430ae1c4f9ba4f7192cd7962b73ad9644a58726f46ecf39ea6537f7d9fbedbc8a983110fa5c7334a6f02f  cheip-shell.env
 00aaaa08705f4fe8fdbd595b23007ac7cfe2e8e1d66a4078eb64b8e742ccdfdc2ef17e8a8da41c9dad91c8e148b6ef9f96f7512d629a2bf6c42817f1ebfb1084  j5-offcharge
 b9dc59fb1c564a2534dc6edee433d953301abc1d9fc887ce047f832a6b0f7f949952cebc0521fcab8ef38e1c049bdbcc194a4ab91713325a3fdf2c42bbc6882a  j5-offcharge.initd

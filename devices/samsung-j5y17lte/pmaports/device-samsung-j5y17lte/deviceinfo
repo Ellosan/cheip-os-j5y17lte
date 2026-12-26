@@ -17,8 +17,9 @@ deviceinfo_screen_height="1280"
 deviceinfo_drm="true"
 
 # Bootloader related (Samsung S-Boot, Odin/Heimdall download mode)
-# lzma: boot.img must fit the 32 MiB BOOT partition
-deviceinfo_initfs_compression="lzma"
+# Must fit the 32 MiB BOOT partition with the kernel. Not lzma: mkinitfs then
+# writes XZ with a CRC64 check, which the kernel cannot unpack at boot.
+deviceinfo_initfs_compression="gzip:best"
 
 deviceinfo_flash_method="heimdall-bootimg"
 deviceinfo_generate_bootimg="true"
