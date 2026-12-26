@@ -452,6 +452,12 @@ export component AppWindow inherits Window {
         if (Shell.folder-open && !Shell.app-open) { Shell.folder-open = false; return; }
         if (Shell.controls-open) { Shell.controls-open = false; return; }
         if (AppOpts.open) { AppOpts.open = false; return; }
+        // the keyboard first, as everywhere else
+        if (TextInputInterface.text-input-focused || (Shell.wl-app && Shell.wl-kb && Shell.app-open)) {
+            kb-sink.focus();
+            Shell.wl-kb = false;
+            return;
+        }
         if (Shell.app-open) {
             if (Shell.app-id == "settings" && Settings.page != "") { Settings.back(); return; }
             if (Shell.app-id == "files") {
@@ -502,14 +508,14 @@ export component AppWindow inherits Window {
     }
 
     // Gesture mode: swipe in from the left or right edge = back
-    if root.unlocked && !root.kb-open && !Sys.nav-buttons && !root.hw-nav: TouchArea {
-        x: 0; width: 18px; y: 60px; height: root.height - 120px;
+    if root.unlocked && !Sys.nav-buttons && !root.hw-nav: TouchArea {
+        x: 0; width: 18px; y: 60px; height: root.height - 120px - root.kb-h;
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up && self.mouse-x - self.pressed-x > 70px) { rotwrap.go-back(); }
         }
     }
-    if root.unlocked && !root.kb-open && !Sys.nav-buttons && !root.hw-nav: TouchArea {
-        x: root.width - 18px; width: 18px; y: 60px; height: root.height - 120px;
+    if root.unlocked && !Sys.nav-buttons && !root.hw-nav: TouchArea {
+        x: root.width - 18px; width: 18px; y: 60px; height: root.height - 120px - root.kb-h;
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up && self.pressed-x - self.mouse-x > 70px) { rotwrap.go-back(); }
         }
@@ -948,6 +954,18 @@ export component AppWindow inherits Window {
     changed app-now => { kb-sink.focus(); }
     changed screen-now => { kb-sink.focus(); }
     changed off-now => { kb-sink.focus(); }
+    // and leaving a page inside an app: its field is out of sight but kept
+    // the focus, and with it the keyboard
+    property <string> page-now: Settings.page;
+    property <string> chat-now: Msg.open-number;
+    property <bool> mail-now: MailG.composing || MailG.searching;
+    property <int> left-now: Kbd.left;
+    changed page-now => { kb-sink.focus(); }
+    changed chat-now => { kb-sink.focus(); }
+    changed mail-now => { if (!self.mail-now) { kb-sink.focus(); } }
+    changed left-now => { kb-sink.focus(); }
+    property <bool> city-now: Clock.city-picking;
+    changed city-now => { kb-sink.focus(); }
     kb := Keyboard {
         // the check key closes it for outside apps too (GTK keeps its field
         // focused and never says so)

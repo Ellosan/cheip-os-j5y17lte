@@ -172,10 +172,14 @@ mod imp {
 
     pub fn play(s: Sound, volume: f32) {
         let Some(path) = file(s) else { return };
-        if !crate::media::gst_ready() {
-            return;
-        }
         std::thread::spawn(move || {
+            // here and not before the thread: after an installation or an
+            // update GStreamer looks through all its plugins once. That took
+            // half a minute, and the first press of the power key froze the
+            // phone with the screen lit
+            if !crate::media::gst_ready() {
+                return;
+            }
             let Some(uri) = crate::media::file_uri(&path) else { return };
             let Ok(pb) = gst::ElementFactory::make("playbin").property("uri", &uri).build() else { return };
             pb.set_property("volume", volume.clamp(0.0, 1.0) as f64);

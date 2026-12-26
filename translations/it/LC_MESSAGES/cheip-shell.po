@@ -35,194 +35,194 @@ msgstr "Riconoscimenti"
 msgid "Made with the help of {} on GitHub. Thank you!"
 msgstr "Fatta con l'aiuto di {} su GitHub. Grazie!"
 
-#: shell/ui/apps.slint:90 apps/novagram/src/tg.rs:326 shell/src/ctl_weather.rs:153
+#: shell/ui/apps.slint:92 apps/novagram/src/tg.rs:326 shell/src/ctl_weather.rs:153
 msgid "Today"
 msgstr "Oggi"
 
-#: shell/ui/apps.slint:97 shell/ui/clock.slint:52 shell/ui/setup.slint:170
+#: shell/ui/apps.slint:99 shell/ui/clock.slint:52 shell/ui/setup.slint:170
 msgctxt "Monday"
 msgid "M"
 msgstr "L"
 
-#: shell/ui/apps.slint:97 shell/ui/clock.slint:52 shell/ui/setup.slint:170
+#: shell/ui/apps.slint:99 shell/ui/clock.slint:52 shell/ui/setup.slint:170
 msgctxt "Tuesday"
 msgid "T"
 msgstr "M"
 
-#: shell/ui/apps.slint:97 shell/ui/clock.slint:52 shell/ui/setup.slint:170
+#: shell/ui/apps.slint:99 shell/ui/clock.slint:52 shell/ui/setup.slint:170
 msgctxt "Wednesday"
 msgid "W"
 msgstr "M"
 
-#: shell/ui/apps.slint:97 shell/ui/clock.slint:52 shell/ui/setup.slint:170
+#: shell/ui/apps.slint:99 shell/ui/clock.slint:52 shell/ui/setup.slint:170
 msgctxt "Thursday"
 msgid "T"
 msgstr "G"
 
-#: shell/ui/apps.slint:97 shell/ui/clock.slint:52 shell/ui/setup.slint:170
+#: shell/ui/apps.slint:99 shell/ui/clock.slint:52 shell/ui/setup.slint:170
 msgctxt "Friday"
 msgid "F"
 msgstr "V"
 
-#: shell/ui/apps.slint:97 shell/ui/clock.slint:52 shell/ui/setup.slint:170
+#: shell/ui/apps.slint:99 shell/ui/clock.slint:52 shell/ui/setup.slint:170
 msgctxt "Saturday"
 msgid "S"
 msgstr "S"
 
-#: shell/ui/apps.slint:97 shell/ui/clock.slint:52 shell/ui/setup.slint:170
+#: shell/ui/apps.slint:99 shell/ui/clock.slint:52 shell/ui/setup.slint:170
 msgctxt "Sunday"
 msgid "S"
 msgstr "D"
 
-#: shell/ui/apps.slint:144
+#: shell/ui/apps.slint:146
 msgid " event"
 msgstr " evento"
 
-#: shell/ui/apps.slint:144
+#: shell/ui/apps.slint:146
 msgid " events"
 msgstr " eventi"
 
-#: shell/ui/apps.slint:154
+#: shell/ui/apps.slint:156
 msgid "Nothing planned. Tap + to add an event"
 msgstr "Niente in programma. Tocca + per aggiungere un evento"
 
-#: shell/ui/apps.slint:158
+#: shell/ui/apps.slint:160
 msgid "Coming up"
 msgstr "In arrivo"
 
-#: shell/ui/apps.slint:181
+#: shell/ui/apps.slint:183
 msgid "New event"
 msgstr "Nuovo evento"
 
-#: shell/ui/apps.slint:181
+#: shell/ui/apps.slint:183
 msgid "Edit event"
 msgstr "Modifica evento"
 
-#: shell/ui/apps.slint:187 shell/ui/apps.slint:568 shell/ui/apps.slint:590
+#: shell/ui/apps.slint:189 shell/ui/apps.slint:571 shell/ui/apps.slint:593
 msgid "Title"
 msgstr "Titolo"
 
-#: shell/ui/apps.slint:192 shell/ui/setup.slint:204
+#: shell/ui/apps.slint:194 shell/ui/setup.slint:204
 msgid "Time"
 msgstr "Ora"
 
-#: shell/ui/apps.slint:203
+#: shell/ui/apps.slint:205
 msgid "Reminder"
 msgstr "Promemoria"
 
-#: shell/ui/apps.slint:213 shell/ui/apps.slint:345 shell/ui/clock.slint:165
+#: shell/ui/apps.slint:215 shell/ui/apps.slint:347 shell/ui/clock.slint:167
 msgid "Cancel"
 msgstr "Annulla"
 
-#: shell/ui/apps.slint:215 shell/ui/phone.slint:454 shell/ui/remote.slint:116
+#: shell/ui/apps.slint:217 shell/ui/phone.slint:456 shell/ui/remote.slint:116
 msgid "Save"
 msgstr "Salva"
 
-#: shell/ui/apps.slint:254
+#: shell/ui/apps.slint:256
 msgid "From {}"
 msgstr "Da {}"
 
-#: shell/ui/apps.slint:259
+#: shell/ui/apps.slint:261
 msgid "Close"
 msgstr "Chiudi"
 
-#: shell/ui/apps.slint:269
+#: shell/ui/apps.slint:271
 msgid "Other calendars"
 msgstr "Altri calendari"
 
-#: shell/ui/apps.slint:280
+#: shell/ui/apps.slint:282
 msgid "Add a calendar by its link. Its events come again by themselves and stay read only."
 msgstr "Aggiungi un calendario dal suo link. I suoi eventi si aggiornano da soli e restano in sola lettura."
 
-#: shell/ui/apps.slint:283
+#: shell/ui/apps.slint:285
 msgid "Link (https:// or webcal://)"
 msgstr "Link (https:// o webcal://)"
 
-#: shell/ui/apps.slint:284
+#: shell/ui/apps.slint:286
 msgid "Name (optional)"
 msgstr "Nome (facoltativo)"
 
-#: shell/ui/apps.slint:286
+#: shell/ui/apps.slint:288
 msgid "Google Calendar: the calendar's settings, Secret address in iCal format"
 msgstr "Google Calendar: impostazioni del calendario, Indirizzo segreto in formato iCal"
 
-#: shell/ui/apps.slint:292 shell/src/ctl_cal.rs:378
+#: shell/ui/apps.slint:294 shell/src/ctl_cal.rs:378
 msgid "Import an .ics file"
 msgstr "Importa un file .ics"
 
-#: shell/ui/apps.slint:296 shell/ui/apps.slint:346 shell/ui/screens.slint:1556
+#: shell/ui/apps.slint:298 shell/ui/apps.slint:348 shell/ui/screens.slint:1556
 msgid "Add"
 msgstr "Aggiungi"
 
-#: shell/ui/apps.slint:304
+#: shell/ui/apps.slint:306
 msgid "Your calendars"
 msgstr "I tuoi calendari"
 
-#: shell/ui/apps.slint:331
+#: shell/ui/apps.slint:333
 msgid "Add 1 event to your calendar?"
 msgstr "Aggiungere 1 evento al calendario?"
 
-#: shell/ui/apps.slint:331
+#: shell/ui/apps.slint:333
 msgid "Add {} events to your calendar?"
 msgstr "Aggiungere {} eventi al calendario?"
 
-#: shell/ui/apps.slint:458 shell/ui/screens.slint:707 shell/ui/screens.slint:1524
+#: shell/ui/apps.slint:461 shell/ui/screens.slint:707 shell/ui/screens.slint:1524
 msgid "Notes"
 msgstr "Note"
 
-#: shell/ui/apps.slint:466 shell/ui/mail.slint:319 apps/code/ui/app.slint:544
+#: shell/ui/apps.slint:469 shell/ui/mail.slint:319 apps/code/ui/app.slint:544
 msgid "All"
 msgstr "Tutte"
 
-#: shell/ui/apps.slint:467
+#: shell/ui/apps.slint:470
 msgid "Pinned"
 msgstr "Fissate"
 
-#: shell/ui/apps.slint:500 shell/ui/phone.slint:222 shell/ui/store.slint:323
+#: shell/ui/apps.slint:503 shell/ui/phone.slint:224 shell/ui/store.slint:323
 msgid " more"
 msgstr " altre"
 
-#: shell/ui/apps.slint:501
+#: shell/ui/apps.slint:504
 msgid "Empty list"
 msgstr "Lista vuota"
 
-#: shell/ui/apps.slint:509
+#: shell/ui/apps.slint:512
 msgid "No notes yet"
 msgstr "Ancora nessuna nota"
 
-#: shell/ui/apps.slint:509
+#: shell/ui/apps.slint:512
 msgid "Tap New to write a note or a checklist"
 msgstr "Tocca Nuova per scrivere una nota o una lista"
 
-#: shell/ui/apps.slint:517
+#: shell/ui/apps.slint:520
 msgid "Checklist"
 msgstr "Lista"
 
-#: shell/ui/apps.slint:517
+#: shell/ui/apps.slint:520
 msgid "Text"
 msgstr "Testo"
 
-#: shell/ui/apps.slint:544
+#: shell/ui/apps.slint:547
 msgid "New"
 msgstr "Nuova"
 
-#: shell/ui/apps.slint:578
+#: shell/ui/apps.slint:581
 msgid "Note"
 msgstr "Nota"
 
-#: shell/ui/apps.slint:612
+#: shell/ui/apps.slint:615
 msgid "Add item"
 msgstr "Aggiungi elemento"
 
-#: shell/ui/apps.slint:630
+#: shell/ui/apps.slint:633
 msgid "1 ticked item"
 msgstr "1 elemento spuntato"
 
-#: shell/ui/apps.slint:630
+#: shell/ui/apps.slint:633
 msgid " ticked items"
 msgstr " elementi spuntati"
 
-#: shell/ui/apps.slint:731
+#: shell/ui/apps.slint:734
 msgid "Starting camera…"
 msgstr "Avvio della fotocamera…"
 
@@ -306,59 +306,59 @@ msgstr " schede"
 msgid "New tab"
 msgstr "Nuova scheda"
 
-#: shell/ui/clock.slint:30 shell/ui/clock.slint:491 shell/ui/clock.slint:515
+#: shell/ui/clock.slint:30 shell/ui/clock.slint:493 shell/ui/clock.slint:517
 msgid "Alarm"
 msgstr "Sveglia"
 
-#: shell/ui/clock.slint:81
+#: shell/ui/clock.slint:83
 msgid "Select time"
 msgstr "Scegli l'ora"
 
-#: shell/ui/clock.slint:166 apps/novagram/ui/app.slint:1237 apps/code/ui/app.slint:586
+#: shell/ui/clock.slint:168 apps/novagram/ui/app.slint:1237 apps/code/ui/app.slint:586
 msgid "OK"
 msgstr "OK"
 
-#: shell/ui/clock.slint:179
+#: shell/ui/clock.slint:181
 msgid "No alarms"
 msgstr "Nessuna sveglia"
 
-#: shell/ui/clock.slint:295 shell/ui/clock.slint:448
+#: shell/ui/clock.slint:297 shell/ui/clock.slint:450
 msgid "Add a city"
 msgstr "Aggiungi una città"
 
-#: shell/ui/clock.slint:448 shell/ui/setup.slint:111 shell/src/ctl_settings.rs:899
+#: shell/ui/clock.slint:450 shell/ui/setup.slint:111 shell/src/ctl_settings.rs:899
 msgid "Time zone"
 msgstr "Fuso orario"
 
-#: shell/ui/clock.slint:453
+#: shell/ui/clock.slint:455
 msgid "Search a city or a zone"
 msgstr "Cerca una città o un fuso"
 
-#: shell/ui/clock.slint:453
+#: shell/ui/clock.slint:455
 msgid "Search cities"
 msgstr "Cerca città"
 
-#: shell/ui/clock.slint:475
+#: shell/ui/clock.slint:477
 msgid "No city with that name"
 msgstr "Nessuna città con questo nome"
 
-#: shell/ui/clock.slint:491 shell/ui/clock.slint:516 shell/ui/detox.slint:210
+#: shell/ui/clock.slint:493 shell/ui/clock.slint:518 shell/ui/detox.slint:210
 msgid "Clock"
 msgstr "Orologio"
 
-#: shell/ui/clock.slint:491 shell/ui/clock.slint:517 shell/ui/screens.slint:2312
+#: shell/ui/clock.slint:493 shell/ui/clock.slint:519 shell/ui/screens.slint:2312
 msgid "Timer"
 msgstr "Timer"
 
-#: shell/ui/clock.slint:491 shell/ui/clock.slint:518
+#: shell/ui/clock.slint:493 shell/ui/clock.slint:520
 msgid "Stopwatch"
 msgstr "Cronometro"
 
-#: shell/ui/clock.slint:552
+#: shell/ui/clock.slint:554
 msgid "Stop"
 msgstr "Ferma"
 
-#: shell/ui/clock.slint:557
+#: shell/ui/clock.slint:559
 msgid "Snooze"
 msgstr "Posponi"
 
@@ -454,7 +454,7 @@ msgstr "Tieni premuto per uscire"
 msgid "Tap for the night clock, hold to leave"
 msgstr "Tocca per l'orologio notturno, tieni premuto per uscire"
 
-#: shell/ui/files.slint:87 shell/ui/phone.slint:476 shell/ui/settings.slint:1173
+#: shell/ui/files.slint:87 shell/ui/phone.slint:478 shell/ui/settings.slint:1173
 msgid "Name"
 msgstr "Nome"
 
@@ -486,7 +486,7 @@ msgstr "Oppure apri Memoria interna per sfogliare le cartelle"
 msgid " selected"
 msgstr " selezionati"
 
-#: shell/ui/files.slint:237 shell/ui/keyboard.slint:214 shell/ui/messages.slint:120
+#: shell/ui/files.slint:237 shell/ui/keyboard.slint:216 shell/ui/messages.slint:120
 msgid "Select all"
 msgstr "Seleziona tutto"
 
@@ -498,7 +498,7 @@ msgstr "Cartella vuota. Incolla qui o aprine un'altra"
 msgid "Nothing here"
 msgstr "Qui non c'è niente"
 
-#: shell/ui/files.slint:362 shell/ui/keyboard.slint:215 shell/ui/messages.slint:448
+#: shell/ui/files.slint:362 shell/ui/keyboard.slint:217 shell/ui/messages.slint:448
 msgid "Copy"
 msgstr "Copia"
 
@@ -634,23 +634,23 @@ msgstr "  ·  Record "
 msgid "Play again"
 msgstr "Gioca ancora"
 
-#: shell/ui/keyboard.slint:216
+#: shell/ui/keyboard.slint:218
 msgid "Cut"
 msgstr "Taglia"
 
-#: shell/ui/keyboard.slint:217
+#: shell/ui/keyboard.slint:219
 msgid "Paste"
 msgstr "Incolla"
 
-#: shell/ui/keyboard.slint:219
+#: shell/ui/keyboard.slint:221
 msgid "Clipboard"
 msgstr "Appunti"
 
-#: shell/ui/keyboard.slint:262
+#: shell/ui/keyboard.slint:264
 msgid "ABC"
 msgstr "ABC"
 
-#: shell/ui/keyboard.slint:264
+#: shell/ui/keyboard.slint:266
 msgid "space"
 msgstr "spazio"
 
@@ -814,63 +814,63 @@ msgstr "Cosa sta facendo il telefono, aggiornato ogni pochi secondi"
 msgid "Cheip OS"
 msgstr "Cheip OS"
 
-#: shell/ui/main.slint:774
+#: shell/ui/main.slint:780
 msgid "Write an answer"
 msgstr "Scrivi una risposta"
 
-#: shell/ui/main.slint:984
+#: shell/ui/main.slint:1002
 msgid "Power off"
 msgstr "Spegni"
 
-#: shell/ui/main.slint:985 shell/ui/screens.slint:2363
+#: shell/ui/main.slint:1003 shell/ui/screens.slint:2363
 msgid "Restart"
 msgstr "Riavvia"
 
-#: shell/ui/main.slint:986
+#: shell/ui/main.slint:1004
 msgid "Lock"
 msgstr "Blocca"
 
-#: shell/ui/main.slint:987
+#: shell/ui/main.slint:1005
 msgid "Screenshot"
 msgstr "Schermata"
 
-#: shell/ui/main.slint:1014
+#: shell/ui/main.slint:1032
 msgid "Restarting"
 msgstr "Riavvio"
 
-#: shell/ui/main.slint:1014
+#: shell/ui/main.slint:1032
 msgid "Powering off"
 msgstr "Spegnimento"
 
-#: shell/ui/main.slint:1033 shell/ui/screens.slint:2353 shell/ui/settings.slint:368
+#: shell/ui/main.slint:1051 shell/ui/screens.slint:2353 shell/ui/settings.slint:368
 msgid "Cheip OS "
 msgstr "Cheip OS "
 
-#: shell/ui/main.slint:1033
+#: shell/ui/main.slint:1051
 msgid " is ready"
 msgstr " è pronto"
 
-#: shell/ui/main.slint:1038
+#: shell/ui/main.slint:1056
 msgid "Restart the tablet to finish the update. Your apps and data stay as they are."
 msgstr "Riavvia il tablet per finire l'aggiornamento. App e dati restano come sono."
 
-#: shell/ui/main.slint:1038
+#: shell/ui/main.slint:1056
 msgid "Restart the phone to finish the update. Your apps and data stay as they are."
 msgstr "Riavvia il telefono per finire l'aggiornamento. App e dati restano come sono."
 
-#: shell/ui/main.slint:1043
+#: shell/ui/main.slint:1061
 msgid "Later"
 msgstr "Più tardi"
 
-#: shell/ui/main.slint:1044 shell/ui/settings.slint:824
+#: shell/ui/main.slint:1062 shell/ui/settings.slint:824
 msgid "Restart now"
 msgstr "Riavvia ora"
 
-#: shell/ui/main.slint:1066 shell/ui/screens.slint:964
+#: shell/ui/main.slint:1084 shell/ui/screens.slint:964
 msgid "Charging · "
 msgstr "In carica · "
 
-#: shell/ui/main.slint:1066 shell/ui/screens.slint:703 shell/ui/screens.slint:964
+#: shell/ui/main.slint:1084 shell/ui/screens.slint:703 shell/ui/screens.slint:964
 msgid "Charging"
 msgstr "In carica"
 
@@ -938,7 +938,7 @@ msgstr "Ancora nessun messaggio. Saluta"
 msgid "Send to "
 msgstr "Invia a "
 
-#: shell/ui/messages.slint:382 shell/ui/phone.slint:327
+#: shell/ui/messages.slint:382 shell/ui/phone.slint:329
 msgid "No contacts yet"
 msgstr "Ancora nessun contatto"
 
@@ -946,7 +946,7 @@ msgstr "Ancora nessun contatto"
 msgid "Type a number in To"
 msgstr "Scrivi un numero in A"
 
-#: shell/ui/messages.slint:409 shell/ui/phone.slint:378 shell/ui/phone.slint:406
+#: shell/ui/messages.slint:409 shell/ui/phone.slint:380 shell/ui/phone.slint:408
 msgid "Message"
 msgstr "Messaggio"
 
@@ -974,159 +974,159 @@ msgstr " conversazioni?"
 msgid "All their messages go. This can't be undone"
 msgstr "Tutti i loro messaggi verranno eliminati. Non si può annullare"
 
-#: shell/ui/phone.slint:145 shell/src/controller.rs:138
+#: shell/ui/phone.slint:147 shell/src/controller.rs:138
 msgid "Phone"
 msgstr "Telefono"
 
-#: shell/ui/phone.slint:145 shell/ui/phone.slint:345
+#: shell/ui/phone.slint:147 shell/ui/phone.slint:347
 msgid "Recents"
 msgstr "Recenti"
 
-#: shell/ui/phone.slint:145 shell/ui/phone.slint:346 apps/novagram/ui/app.slint:1064
+#: shell/ui/phone.slint:147 shell/ui/phone.slint:348 apps/novagram/ui/app.slint:1064
 msgid "Contacts"
 msgstr "Contatti"
 
-#: shell/ui/phone.slint:180
+#: shell/ui/phone.slint:182
 msgid "Enter a number"
 msgstr "Scrivi un numero"
 
-#: shell/ui/phone.slint:250 shell/ui/phone.slint:377 shell/ui/phone.slint:411
+#: shell/ui/phone.slint:252 shell/ui/phone.slint:379 shell/ui/phone.slint:413
 msgid "Call"
 msgstr "Chiama"
 
-#: shell/ui/phone.slint:290
+#: shell/ui/phone.slint:292
 msgid "No calls yet"
 msgstr "Ancora nessuna chiamata"
 
-#: shell/ui/phone.slint:290
+#: shell/ui/phone.slint:292
 msgid "Calls you make and receive show up here"
 msgstr "Qui compaiono le chiamate fatte e ricevute"
 
-#: shell/ui/phone.slint:327
+#: shell/ui/phone.slint:329
 msgid "Tap Contact to add one"
 msgstr "Tocca Contatto per aggiungerne uno"
 
-#: shell/ui/phone.slint:331 apps/novagram/src/tg.rs:360
+#: shell/ui/phone.slint:333 apps/novagram/src/tg.rs:360
 msgid "Contact"
 msgstr "Contatto"
 
-#: shell/ui/phone.slint:344 shell/ui/phone.slint:691
+#: shell/ui/phone.slint:346 shell/ui/phone.slint:693
 msgid "Keypad"
 msgstr "Tastierino"
 
-#: shell/ui/phone.slint:370
+#: shell/ui/phone.slint:372
 msgid "Not in your contacts"
 msgstr "Non è nei tuoi contatti"
 
-#: shell/ui/phone.slint:380
+#: shell/ui/phone.slint:382
 msgid "Favorite"
 msgstr "Preferito"
 
-#: shell/ui/phone.slint:383
+#: shell/ui/phone.slint:385
 msgid "Edit"
 msgstr "Modifica"
 
-#: shell/ui/phone.slint:384
+#: shell/ui/phone.slint:386
 msgid "Add contact"
 msgstr "Aggiungi contatto"
 
-#: shell/ui/phone.slint:386 apps/novagram/ui/app.slint:972
+#: shell/ui/phone.slint:388 apps/novagram/ui/app.slint:972
 msgid "Unblock"
 msgstr "Sblocca"
 
-#: shell/ui/phone.slint:386 apps/novagram/ui/app.slint:972
+#: shell/ui/phone.slint:388 apps/novagram/ui/app.slint:972
 msgid "Block"
 msgstr "Blocca"
 
-#: shell/ui/phone.slint:423
+#: shell/ui/phone.slint:425
 msgid "Delete contact"
 msgstr "Elimina contatto"
 
-#: shell/ui/phone.slint:431
+#: shell/ui/phone.slint:433
 msgid "Keep"
 msgstr "Tieni"
 
-#: shell/ui/phone.slint:450
+#: shell/ui/phone.slint:452
 msgid "New contact"
 msgstr "Nuovo contatto"
 
-#: shell/ui/phone.slint:450
+#: shell/ui/phone.slint:452
 msgid "Edit contact"
 msgstr "Modifica contatto"
 
-#: shell/ui/phone.slint:490
+#: shell/ui/phone.slint:492
 msgid "Numbers starting with + or 00 keep their own country code"
 msgstr "I numeri che iniziano con + o 00 tengono il loro prefisso"
 
-#: shell/ui/phone.slint:501
+#: shell/ui/phone.slint:503
 msgid "Kind of number"
 msgstr "Tipo di numero"
 
-#: shell/ui/phone.slint:510
+#: shell/ui/phone.slint:512
 msgid "Number"
 msgstr "Numero"
 
-#: shell/ui/phone.slint:517
+#: shell/ui/phone.slint:519
 msgid "Remove number"
 msgstr "Rimuovi numero"
 
-#: shell/ui/phone.slint:524
+#: shell/ui/phone.slint:526
 msgid "Add number"
 msgstr "Aggiungi numero"
 
-#: shell/ui/phone.slint:532
+#: shell/ui/phone.slint:534
 msgid "Country code"
 msgstr "Prefisso internazionale"
 
-#: shell/ui/phone.slint:535
+#: shell/ui/phone.slint:537
 msgid "Search country or code"
 msgstr "Cerca paese o prefisso"
 
-#: shell/ui/phone.slint:614
+#: shell/ui/phone.slint:616
 msgid "Incoming call, silent"
 msgstr "Chiamata in arrivo, silenziosa"
 
-#: shell/ui/phone.slint:614
+#: shell/ui/phone.slint:616
 msgid "Incoming call"
 msgstr "Chiamata in arrivo"
 
-#: shell/ui/phone.slint:615
+#: shell/ui/phone.slint:617
 msgid "On hold"
 msgstr "In attesa"
 
-#: shell/ui/phone.slint:630 shell/ui/phone.slint:636 apps/novagram/ui/app.slint:1334
+#: shell/ui/phone.slint:632 shell/ui/phone.slint:638 apps/novagram/ui/app.slint:1334
 msgid "Decline"
 msgstr "Rifiuta"
 
-#: shell/ui/phone.slint:649 shell/ui/phone.slint:655 apps/novagram/ui/app.slint:1335
+#: shell/ui/phone.slint:651 shell/ui/phone.slint:657 apps/novagram/ui/app.slint:1335
 msgid "Answer"
 msgstr "Rispondi"
 
-#: shell/ui/phone.slint:690
+#: shell/ui/phone.slint:692
 msgid "Unmute"
 msgstr "Riattiva microfono"
 
-#: shell/ui/phone.slint:690 shell/ui/remote.slint:25 apps/novagram/ui/app.slint:1353
+#: shell/ui/phone.slint:692 shell/ui/remote.slint:25 apps/novagram/ui/app.slint:1353
 msgid "Mute"
 msgstr "Silenzia"
 
-#: shell/ui/phone.slint:692 apps/novagram/ui/app.slint:1354
+#: shell/ui/phone.slint:694 apps/novagram/ui/app.slint:1354
 msgid "Speaker"
 msgstr "Vivavoce"
 
-#: shell/ui/phone.slint:693
+#: shell/ui/phone.slint:695
 msgid "Resume"
 msgstr "Riprendi"
 
-#: shell/ui/phone.slint:693
+#: shell/ui/phone.slint:695
 msgid "Hold"
 msgstr "In attesa"
 
-#: shell/ui/phone.slint:703
+#: shell/ui/phone.slint:705
 msgid "End call"
 msgstr "Chiudi chiamata"
 
-#: shell/ui/phone.slint:711
+#: shell/ui/phone.slint:713
 msgid "Hide keypad"
 msgstr "Nascondi tastierino"
 
@@ -4318,35 +4318,35 @@ msgstr "In arrivo"
 msgid "Outgoing"
 msgstr "In uscita"
 
-#: shell/src/ctl_comm.rs:562
+#: shell/src/ctl_comm.rs:546
 msgid "Number moved from %1"
 msgstr "Numero spostato da %1"
 
-#: shell/src/ctl_comm.rs:720
+#: shell/src/ctl_comm.rs:704
 msgid "Modem not available, message not sent"
 msgstr "Modem non disponibile, messaggio non inviato"
 
-#: shell/src/ctl_comm.rs:742
+#: shell/src/ctl_comm.rs:726
 msgid "Sending failed"
 msgstr "Invio non riuscito"
 
-#: shell/src/ctl_comm.rs:842
+#: shell/src/ctl_comm.rs:826
 msgid "Message copied"
 msgstr "Messaggio copiato"
 
-#: shell/src/ctl_comm.rs:842
+#: shell/src/ctl_comm.rs:826
 msgid "Messages copied"
 msgstr "Messaggi copiati"
 
-#: shell/src/ctl_comm.rs:589
+#: shell/src/ctl_comm.rs:573
 msgid "Number blocked"
 msgstr "Numero bloccato"
 
-#: shell/src/ctl_comm.rs:591
+#: shell/src/ctl_comm.rs:575
 msgid "Number unblocked"
 msgstr "Numero sbloccato"
 
-#: shell/src/ctl_comm.rs:862
+#: shell/src/ctl_comm.rs:846
 msgid "SIM unlocked"
 msgstr "SIM sbloccata"
 
@@ -5034,11 +5034,11 @@ msgstr "Nessuna connessione al servizio meteo. Mostro l'ultima previsione"
 msgid "No GPS signal yet. Try outside or near a window, then tap again"
 msgstr "Ancora nessun segnale GPS. Prova all'aperto o vicino a una finestra, poi tocca di nuovo"
 
-#: shell/src/lib.rs:135
+#: shell/src/lib.rs:136
 msgid "Sesto Calende"
 msgstr "Sesto Calende"
 
-#: shell/src/lib.rs:136
+#: shell/src/lib.rs:137
 msgid "Mostly sunny"
 msgstr "Per lo più soleggiato"
 

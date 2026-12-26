@@ -75,7 +75,9 @@ export component TimePicker inherits Rectangle {
     // wider than tall (a turned phone): the digits on the left, the dial on
     // the right, both inside the height
     property <bool> land: root.width > root.height * 1.15;
-    property <length> dial: root.land ? min(root.height - 32px, 260px, root.width - 260px) : min(root.width - 48px, 260px);
+    property <length> dial: root.land ? min(root.height - 32px, 260px, root.width - 260px) : min(root.width - 48px, 260px,
+        // on a short screen the dial went under the buttons: a tap on 6 was a Cancel
+        root.height - 148px - (root.show-buttons ? 68px : 8px));
     property <length> left-w: root.land ? root.width - root.dial - 32px : root.width;
     Text {
         x: 24px; y: 20px; text: @tr("Select time"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px; font-weight: 600;

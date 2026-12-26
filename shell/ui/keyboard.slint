@@ -26,6 +26,8 @@ export global Kbd {
     in-out property <bool> clip-open: false;
     // a copied text tapped in the list: typed into the field
     callback paste-clip(string);
+    // counts up when a page with text fields closes: the keyboard goes too
+    in-out property <int> left: 0;
 }
 
 // An action of the edit bar: an icon, only there when it can do something

@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Phone, Sys, Shell, ContactRow, NumberRow, ContactLabel } from "data.slint";
 import { Icon, Icons, StatusBar, RoundButton, Card, Title, Avatar, Field, NavBar, Fab, EmptyState, AppGear, PillButton, BottomSheet } from "components.slint";
+import { Kbd } from "keyboard.slint";
 
 // Tasto del tastierino: pillola tonale che si fa piu squadrata quando premuta.
 // A long press sends `long-pressed` (0 gives +)
@@ -100,6 +101,7 @@ export component PhoneApp inherits Rectangle {
     // the contact form: open, the number of the contact edited ("" new), its
     // starting name (the numbers are Phone.form-nums)
     property <bool> adding: false;
+    changed adding => { Kbd.left += 1; }
     property <string> form-old;
     property <string> form-name;
     property <bool> picking: false;

@@ -625,7 +625,7 @@ export global Phone {
     callback set-mute(bool);
     callback set-speaker(bool);
     callback set-hold(bool);
-    // Country calling code for new numbers (+39 by default)
+    // Country calling code for new numbers (the SIM's country, set when the form opens)
     in-out property <string> prefix: "+39";
     in-out property <string> prefix-cc: "IT";
     in property <[CountryRow]> countries;

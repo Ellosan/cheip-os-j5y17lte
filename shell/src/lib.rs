@@ -90,6 +90,7 @@ pub mod web;
 #[cfg(feature = "native")]
 pub mod wl;
 pub mod demo;
+pub mod dial;
 #[cfg(target_arch = "wasm32")]
 pub mod vfs;
 #[cfg(target_arch = "wasm32")]

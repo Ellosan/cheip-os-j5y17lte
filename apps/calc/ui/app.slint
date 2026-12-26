@@ -19,8 +19,15 @@ component CKey inherits Rectangle {
         : root.kind == 2 ? Theme.tertiary-container
         : (ta.pressed ? Theme.container-highest : Theme.container-high);
     animate border-radius { duration: 300ms; easing: spring(0.35); }
+    // the phone's fonts have no "⌫"
+    if root.label == "⌫": Path {
+        width: 26px; height: 26px;
+        viewbox-x: 0; viewbox-y: -960; viewbox-width: 960; viewbox-height: 960;
+        fill: Theme.on-tertiary-container;
+        commands: "M360-200q-20 0-37.5-9T294-234L120-480l174-246q11-16 28.5-25t37.5-9h400q33 0 56.5 23.5T840-680v400q0 33-23.5 56.5T760-200H360Zm56-160 104-104 104 104 56-56-104-104 104-104-56-56-104 104-104-104-56 56 104 104-104 104 56 56Z";
+    }
     Text {
-        text: root.label;
+        text: root.label == "⌫" ? "" : root.label;
         color: root.kind == 3 ? Theme.on-primary
             : root.kind == 1 ? Theme.on-secondary-container
             : root.kind == 2 ? Theme.on-tertiary-container

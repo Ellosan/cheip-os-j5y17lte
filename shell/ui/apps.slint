@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { Sys, Shell, Cal, Notes, Cam, EventItem, CalLinkItem, NoteItem, CheckRow, ShareG } from "data.slint";
 import { Icon, Icons, StatusBar, Badge, RoundButton, PillButton, Card, Field, Fab, EmptyState, AppGear, Segmented, CheipLoader, BottomSheet } from "components.slint";
 import { TimePicker } from "clock.slint";
+import { Kbd } from "keyboard.slint";
 
 // ---------- Calendario ----------
 // One event in the day list: a colored bar, the time, the title, its reminder
@@ -44,6 +45,7 @@ export component CalendarApp inherits Rectangle {
     background: Theme.surface;
     // the event sheet: -2 closed, -1 new, or the id being edited
     property <int> editing: -2;
+    changed editing => { if (self.editing == -2) { Kbd.left += 1; } }
     property <bool> picking: false;
     property <int> ev-hour: 9;
     property <int> ev-minute: 0;
@@ -450,6 +452,7 @@ export component NotesApp inherits Rectangle {
         }
         root.edit-idx = -1;
         root.editing = -2;
+        Kbd.left += 1;
     }
 
     StatusBar { y: 0; width: parent.width; }
@@ -555,7 +558,7 @@ export component NotesApp inherits Rectangle {
         RoundButton { x: 16px; y: 32px; icon: Icons.back; clicked => { root.close-editor(); } }
         if root.editing >= 0 && !root.list-open: RoundButton { x: root.width - 172px; y: 32px; icon: Icons.share; clicked => { ShareG.share(t.text, t.text == "" ? b.text : t.text + "\n\n" + b.text); } }
         if root.editing >= 0: RoundButton { x: root.width - 116px; y: 32px; icon: Icons.pin; clicked => { Notes.toggle-pin(root.editing); } }
-        if root.editing >= 0: RoundButton { x: root.width - 60px; y: 32px; icon: Icons.trash; clicked => { Notes.remove(root.editing); root.edit-idx = -1; root.editing = -2; } }
+        if root.editing >= 0: RoundButton { x: root.width - 60px; y: 32px; icon: Icons.trash; clicked => { Notes.remove(root.editing); root.edit-idx = -1; root.editing = -2; Kbd.left += 1; } }
 
         // text note
         t := TextInput {

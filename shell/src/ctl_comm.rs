@@ -47,8 +47,8 @@ fn digits(s: &str) -> String {
 
 /// The country code goes in front, unless the number already has one
 fn with_prefix(ui: &AppWindow, number: &str) -> String {
-    let n: String = number.chars().filter(|c| !c.is_whitespace()).collect();
-    if n.is_empty() || n.starts_with('+') || n.starts_with("00") { n } else { format!("{}{}", ui.global::<Phone>().get_prefix(), n) }
+    let p = ui.global::<Phone>();
+    crate::dial::full(number, &p.get_prefix_cc(), &p.get_prefix())
 }
 
 /// The numbers being typed in the contact form
@@ -443,30 +443,9 @@ pub fn simulate_message(ui: &AppWindow, st: &mut State, number: &str, text: &str
     crate::controller::post(ui, st, "messages", &who, text, crate::feedback::Sound::Message);
 }
 
-/// Country calling codes for the new-contact picker
-const COUNTRIES: &[(&str, &str, &str)] = &[
-    ("IT", "Italy", "+39"), ("FR", "France", "+33"), ("DE", "Germany", "+49"), ("ES", "Spain", "+34"),
-    ("PT", "Portugal", "+351"), ("GB", "United Kingdom", "+44"), ("IE", "Ireland", "+353"), ("CH", "Switzerland", "+41"),
-    ("AT", "Austria", "+43"), ("BE", "Belgium", "+32"), ("NL", "Netherlands", "+31"), ("LU", "Luxembourg", "+352"),
-    ("DK", "Denmark", "+45"), ("SE", "Sweden", "+46"), ("NO", "Norway", "+47"), ("FI", "Finland", "+358"),
-    ("PL", "Poland", "+48"), ("CZ", "Czechia", "+420"), ("SK", "Slovakia", "+421"), ("HU", "Hungary", "+36"),
-    ("RO", "Romania", "+40"), ("BG", "Bulgaria", "+359"), ("GR", "Greece", "+30"), ("HR", "Croatia", "+385"),
-    ("SI", "Slovenia", "+386"), ("RS", "Serbia", "+381"), ("AL", "Albania", "+355"), ("MT", "Malta", "+356"),
-    ("SM", "San Marino", "+378"), ("VA", "Vatican City", "+39"), ("MC", "Monaco", "+377"), ("UA", "Ukraine", "+380"),
-    ("MD", "Moldova", "+373"), ("RU", "Russia", "+7"), ("TR", "Turkey", "+90"), ("TN", "Tunisia", "+216"),
-    ("MA", "Morocco", "+212"), ("DZ", "Algeria", "+213"), ("LY", "Libya", "+218"), ("EG", "Egypt", "+20"),
-    ("SN", "Senegal", "+221"), ("NG", "Nigeria", "+234"), ("GH", "Ghana", "+233"), ("ZA", "South Africa", "+27"),
-    ("US", "United States", "+1"), ("CA", "Canada", "+1"), ("MX", "Mexico", "+52"), ("BR", "Brazil", "+55"),
-    ("AR", "Argentina", "+54"), ("CO", "Colombia", "+57"), ("PE", "Peru", "+51"), ("CL", "Chile", "+56"),
-    ("CN", "China", "+86"), ("IN", "India", "+91"), ("PK", "Pakistan", "+92"), ("BD", "Bangladesh", "+880"),
-    ("LK", "Sri Lanka", "+94"), ("PH", "Philippines", "+63"), ("JP", "Japan", "+81"), ("KR", "South Korea", "+82"),
-    ("AU", "Australia", "+61"), ("NZ", "New Zealand", "+64"), ("AE", "United Arab Emirates", "+971"), ("SA", "Saudi Arabia", "+966"),
-    ("IL", "Israel", "+972"), ("LB", "Lebanon", "+961"), ("JO", "Jordan", "+962"), ("IR", "Iran", "+98"),
-];
-
 fn push_countries(ui: &AppWindow, q: &str) {
     let q = q.trim().to_lowercase();
-    let v: Vec<crate::CountryRow> = COUNTRIES
+    let v: Vec<crate::CountryRow> = crate::dial::COUNTRIES
         .iter()
         .filter(|(cc, n, d)| q.is_empty() || n.to_lowercase().contains(&q) || cc.to_lowercase() == q || d.contains(q.trim_start_matches('+')))
         .map(|(cc, n, d)| crate::CountryRow { cc: (*cc).into(), name: (*n).into(), dial: (*d).into() })
@@ -513,6 +492,11 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     // The form opens: the numbers of the contact being edited, or one row
     // (empty, or the number it was opened from)
     p.on_form_start(with!(ui, st, |ui, s, old, number| {
+        if let Some((cc, code)) = crate::dial::home() {
+            let p = ui.global::<Phone>();
+            p.set_prefix_cc(cc.into());
+            p.set_prefix(code.into());
+        }
         let rows = match s.store.contact(&old).filter(|_| !old.is_empty()) {
             Some(c) => number_rows(c),
             None => vec![NumberRow { number: number.clone(), label: "mobile".into() }],

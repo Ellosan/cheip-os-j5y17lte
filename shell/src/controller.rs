@@ -4237,6 +4237,17 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
     #[cfg(not(feature = "native"))]
     ui.global::<Cam>().set_available(false);
 
+    // GStreamer looks through all its plugins once after an installation or an
+    // update: soon after the start and in the background, or the first song,
+    // video or sound would freeze the screen meanwhile
+    #[cfg(feature = "native")]
+    if live {
+        crate::bg(|| {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            crate::media::gst_ready();
+        });
+    }
+
     crate::ctl_comm::wire(ui, &st);
     crate::ctl_comm::wire_sim(ui);
     crate::ctl_web::wire(ui, &st);

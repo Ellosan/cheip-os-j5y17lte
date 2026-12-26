@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Calc } from "data.slint";
-import { StatusBar, AppGear } from "components.slint";
+import { StatusBar, AppGear, Icon } from "components.slint";
+import { Icons } from "icons.slint";
 
 // Tasto: pillola che diventa squadrata alla pressione
 component CKey inherits Rectangle {
@@ -12,8 +13,10 @@ component CKey inherits Rectangle {
         : root.kind == 2 ? Theme.tertiary-container
         : (ta.pressed ? Theme.container-highest : Theme.container-high);
     animate border-radius { duration: 300ms; easing: spring(0.35); }
+    // the phone's fonts have no "⌫"
+    if root.label == "⌫": Icon { d: Icons.backspace; size: 26px; tint: Theme.on-tertiary-container; }
     Text {
-        text: root.label;
+        text: root.label == "⌫" ? "" : root.label;
         color: root.kind == 3 ? Theme.on-primary
             : root.kind == 1 ? Theme.on-secondary-container
             : root.kind == 2 ? Theme.on-tertiary-container

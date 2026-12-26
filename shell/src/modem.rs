@@ -96,6 +96,11 @@ pub static AIRPLANE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 /// is ready, and look for a SIM put in while the phone is on
 pub fn keep_up(st: &Status) {
     use std::sync::atomic::Ordering::Relaxed;
+    // whose SIM it is: numbers without a country code are from there
+    if !crate::dial::sim_known() && !st.sim.is_empty() && st.lock.is_empty() {
+        let sim = mmcli(&["-i", &st.sim, "-K"]).map(|s| parse_kv(&s)).unwrap_or_default();
+        crate::dial::set_sim(&carrier(&sim, &HashMap::new()));
+    }
     use std::sync::Mutex;
     static LAST: Mutex<(u64, u64)> = Mutex::new((0, 0));
     if !st.present {
@@ -445,9 +450,6 @@ pub fn ensure_data_connection() -> bool {
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.trim() == "Mobile data"))
         .unwrap_or(false);
-    if have {
-        return true;
-    }
     let kv = mmcli(&["-m", "any", "-K"]).map(|s| parse_kv(&s)).unwrap_or_default();
     let sim = kv
         .get("modem.generic.sim")
@@ -455,12 +457,24 @@ pub fn ensure_data_connection() -> bool {
         .map(|s| parse_kv(&s))
         .unwrap_or_default();
     let code = carrier(&sim, &kv);
+    if have {
+        // another operator's SIM went in: its own APN, not the old one's
+        let made_for = Command::new("nmcli")
+            .args(["-g", "gsm.sim-operator-id", "connection", "show", "Mobile data"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        if code.is_empty() || made_for.is_empty() || made_for == code {
+            return true;
+        }
+        let _ = Command::new("nmcli").args(["connection", "delete", "Mobile data"]).output();
+    }
     if code.is_empty() {
         // no SIM read yet (its PIN, no network): made the next time, or it
         // would stay without the operator's APN for good
         return false;
     }
-    let args = connection_args(&apn_for(&code).unwrap_or_default());
+    let args = connection_args(&apn_for(&code).unwrap_or_default(), &code);
     Command::new("nmcli").args(&args).output().map(|o| o.status.success()).unwrap_or(false)
 }
 
@@ -475,12 +489,15 @@ fn carrier(sim: &HashMap<String, String>, modem: &HashMap<String, String>) -> St
     own
 }
 
-fn connection_args(apn: &Apn) -> Vec<String> {
+fn connection_args(apn: &Apn, code: &str) -> Vec<String> {
     let mut args = vec!["connection", "add", "type", "gsm", "ifname", "*", "con-name", "Mobile data", "connection.autoconnect", "yes"];
     for (key, value) in [("apn", &apn.name), ("gsm.username", &apn.user), ("gsm.password", &apn.password)] {
         if !value.is_empty() {
             args.extend([key, value.as_str()]);
         }
+    }
+    if !code.is_empty() {
+        args.extend(["gsm.sim-operator-id", code]);
     }
     args.into_iter().map(String::from).collect()
 }
@@ -560,12 +577,13 @@ mod apn_tests {
             </gsm></provider>"#;
         let apn = super::apn_in(xml, "202", "09").unwrap();
         assert_eq!((apn.name.as_str(), apn.user.as_str(), apn.password.as_str()), ("gint.b-online.gr", "web", "a&b"));
-        let args = super::connection_args(&apn);
+        let args = super::connection_args(&apn, "");
         assert!(args.ends_with(&["apn", "gint.b-online.gr", "gsm.username", "web", "gsm.password", "a&b"].map(String::from)));
         // nothing for a carrier without a login, or one that is not in the list
         let plain = super::Apn { name: "internet".into(), ..Default::default() };
-        assert!(super::connection_args(&plain).ends_with(&["apn".to_string(), "internet".to_string()]));
-        assert!(super::connection_args(&Default::default()).ends_with(&["yes".to_string()]));
+        assert!(super::connection_args(&plain, "").ends_with(&["apn".to_string(), "internet".to_string()]));
+        assert!(super::connection_args(&Default::default(), "").ends_with(&["yes".to_string()]));
+        assert!(super::connection_args(&plain, "20205").ends_with(&["gsm.sim-operator-id".to_string(), "20205".to_string()]));
     }
 
     #[test]

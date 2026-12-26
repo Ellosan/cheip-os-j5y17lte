@@ -331,21 +331,7 @@ pub fn move_item(list: &mut Vec<String>, from: usize, to: usize) {
     list.insert(to, x);
 }
 
-/// Confronto numeri ignorando spazi e prefisso internazionale italiano
-pub fn same_number(a: &str, b: &str) -> bool {
-    let norm = |s: &str| {
-        let d: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
-        d.strip_prefix("0039").or_else(|| d.strip_prefix("39").filter(|r| r.len() >= 9)).unwrap_or(&d).to_string()
-    };
-    let (x, y) = (norm(a), norm(b));
-    // senders written in letters (a bank, the operator) have no digits: the
-    // same name is the same sender, or each text made its own conversation
-    if x.is_empty() && y.is_empty() {
-        let (a, b) = (a.trim(), b.trim());
-        return !a.is_empty() && a.eq_ignore_ascii_case(b);
-    }
-    !x.is_empty() && x == y
-}
+pub use crate::dial::same as same_number;
 
 pub struct Store {
     path: Option<PathBuf>,
