@@ -90,7 +90,7 @@ jobs:
             mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-pip mingw-w64-ucrt-x86_64-glib2 mingw-w64-ucrt-x86_64-pixman
             mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-dtc mingw-w64-ucrt-x86_64-mtools mingw-w64-ucrt-x86_64-ccache
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: ccache
           key: qemu-10.1.0-${{ github.run_id }}
@@ -112,6 +112,10 @@ jobs:
             --enable-tools --disable-guest-agent --enable-sdl --disable-gtk --disable-vnc --enable-png
           ninja qemu-system-aarch64.exe qemu-img.exe qemu-io.exe
           ccache -s
+      - uses: actions/cache/save@v4
+        with:
+          path: ccache
+          key: qemu-10.1.0-${{ github.run_id }}
       - uses: actions/download-artifact@v4
         with:
           name: phone-files
@@ -124,7 +128,9 @@ jobs:
           cp qemu-10.1.0/build/{qemu-system-aarch64,qemu-img,qemu-io}.exe package/files/
           for t in mtools mformat mcopy mdir; do cp "/ucrt64/bin/$t.exe" package/files/ 2>/dev/null || cp /ucrt64/bin/mtools.exe "package/files/$t.exe"; done
           strip package/files/*.exe
-          for f in package/files/*.exe; do ldd "$f"; done | awk '$3 ~ /^\/ucrt64\// {print $3}' | sort -u | xargs -I{} cp {} package/files/
+          # SDL2.dll opens SDL3.dll by itself when it starts, ldd does not see that
+          cp /ucrt64/bin/SDL3.dll package/files/
+          for f in package/files/*.exe package/files/SDL3.dll; do ldd "$f"; done | awk '$3 ~ /^\/ucrt64\// {print $3}' | sort -u | xargs -I{} cp {} package/files/
           mkdir -p package/files/licenses && cp qemu-10.1.0/COPYING qemu-10.1.0/LICENSE package/files/licenses/
           ls -l package package/files
       - name: Test it as the user would start it
