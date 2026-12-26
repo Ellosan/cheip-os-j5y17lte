@@ -83,9 +83,13 @@ component KeyCap inherits Rectangle {
     callback tap();
     property <bool> holding: false;
     property <int> pick: 0;
+    // what the key showed when the finger landed: typing a letter ends shift,
+    // and with it the capitals on the keys
+    out property <string> typed;
+    property <[string]> held: [];
     property <length> aw: 40px;
     // the variants popup: centred on the key, never past the keyboard's edges
-    property <length> pw: root.alts.length * root.aw + 8px;
+    property <length> pw: root.held.length * root.aw + 8px;
     property <length> px: max(-root.absolute-position.x + 4px, min(Kbd.kw - root.absolute-position.x - root.pw - 4px, (root.width - root.pw) / 2));
     border-radius: 12px;
     background: ta.pressed ? Theme.primary : (root.active ? Theme.primary-container : (root.accent ? Theme.secondary-container : Theme.container-high));
@@ -108,32 +112,32 @@ component KeyCap inherits Rectangle {
     ta := TouchArea {
         x: -3px; y: -4px; width: root.width + 6px; height: root.height + 8px;
         pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) { root.armed = false; root.holding = false; Kbd.click(); root.tap(); }
+            if (e.kind == PointerEventKind.down) { root.armed = false; root.holding = false; root.typed = root.label; root.held = root.alts; Kbd.click(); root.tap(); }
             // a variant chosen: it replaces the letter typed on touch down
             if ((e.kind == PointerEventKind.up) && root.holding) {
                 root.holding = false;
                 Kbd.key(Key.Backspace);
-                Kbd.key(root.alts[root.pick]);
+                Kbd.key(root.held[root.pick]);
                 Kbd.shift = Kbd.caps;
             }
             if (e.kind == PointerEventKind.cancel) { root.holding = false; }
         }
         moved => {
             if (root.holding) {
-                root.pick = max(0, min(root.alts.length - 1, floor((self.mouse-x - 3px - root.px - 4px) / root.aw)));
+                root.pick = max(0, min(root.held.length - 1, floor((self.mouse-x - 3px - root.px - 4px) / root.aw)));
             }
         }
     }
     Timer {
         interval: 420ms;
-        running: ta.pressed && root.alts.length > 0 && !root.holding;
+        running: ta.pressed && root.held.length > 0 && !root.holding;
         triggered => { root.holding = true; root.pick = 0; Kbd.click(); }
     }
     if root.holding: Rectangle {
         x: root.px; y: -62px; width: root.pw; height: 56px;
         border-radius: 18px; background: Theme.container-highest;
         drop-shadow-blur: 8px; drop-shadow-color: #00000055;
-        for a[i] in root.alts: Rectangle {
+        for a[i] in root.held: Rectangle {
             x: 4px + i * root.aw; y: 4px; width: root.aw; height: 48px; border-radius: 14px;
             background: i == root.pick ? Theme.primary : transparent;
             Text {
@@ -154,7 +158,7 @@ component KeyCap inherits Rectangle {
         border-radius: 18px;
         background: Theme.primary;
         Text {
-            text: root.label; color: Theme.on-primary;
+            text: root.typed; color: Theme.on-primary;
             font-family: Theme.body; font-size: 30px; font-weight: 500;
             horizontal-alignment: center; vertical-alignment: center;
         }
@@ -220,7 +224,7 @@ component Row inherits HorizontalLayout {
         alts: Kbd.shift && !Kbd.symbols ? Alts.up(k) : Alts.of(k);
         tap => {
             Kbd.shift = Kbd.caps;
-            Kbd.key(self.label);
+            Kbd.key(self.typed);
             Kbd.selecting = false;
         }
     }

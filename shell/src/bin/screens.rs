@@ -333,6 +333,25 @@ fn main() {
         k.set_greek(true);
         ctx.advance(300);
         ctx.shot("keyboard-greek");
+        // real presses: what a key types is what it shows, capitals too
+        if w_px() < h_px() {
+            let typed = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+            let t = typed.clone();
+            k.on_key(move |x| t.borrow_mut().push_str(if x.starts_with('\u{8}') { "<" } else { &x }));
+            let mut press = |x: f32, y: f32, ms: u64| {
+                let (position, button) = (slint::LogicalPosition::new(x, y), slint::platform::PointerEventButton::Left);
+                window.dispatch_event(WindowEvent::PointerPressed { position, button });
+                ctx.advance(ms);
+                window.dispatch_event(WindowEvent::PointerReleased { position, button });
+                ctx.advance(600);
+            };
+            let (shift, kappa, epsilon) = ((29.0, 537.0), (288.0, 479.0), (91.0, 421.0));
+            for (at, ms) in [(shift, 60), (kappa, 60), (kappa, 60), (epsilon, 600), (shift, 60), (epsilon, 600), (kappa, 60)] {
+                press(at.0, at.1, ms);
+            }
+            assert_eq!(*typed.borrow(), "Κκε<έΕ<Έκ", "the letters typed");
+            println!("keyboard: capitals and accents right");
+        }
         k.set_shift(true);
         k.set_caps(true);
         ctx.advance(300);

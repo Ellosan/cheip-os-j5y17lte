@@ -129,7 +129,7 @@ pub fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 }
 
 pub fn initial(s: &str) -> SharedString {
-    s.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "#".into()).into()
+    crate::letters::order(s).chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "#".into()).into()
 }
 
 /// "22:47" today, "Yesterday", otherwise "Nov 25"

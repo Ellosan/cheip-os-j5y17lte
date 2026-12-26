@@ -70,6 +70,7 @@ pub mod modem;
 pub mod voice;
 pub mod player;
 pub mod i18n;
+pub mod letters;
 pub mod perms;
 pub mod store;
 pub mod style;

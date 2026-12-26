@@ -621,7 +621,7 @@ impl Store {
             return;
         }
         self.data.contacts.push(Contact::new(name, vec![PhoneNumber::new(number, "mobile")]));
-        self.data.contacts.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        self.data.contacts.sort_by(|a, b| crate::letters::order(&a.name).cmp(&crate::letters::order(&b.name)));
     }
 
     /// Edit the contact that has the `old` number (or add one when there is
@@ -659,7 +659,7 @@ impl Store {
         }
         let gone = self.data.contacts.iter().filter(|c| c.numbers.is_empty()).map(|c| c.name.clone()).collect();
         self.data.contacts.retain(|c| !c.numbers.is_empty());
-        self.data.contacts.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        self.data.contacts.sort_by(|a, b| crate::letters::order(&a.name).cmp(&crate::letters::order(&b.name)));
         gone
     }
 

@@ -1686,15 +1686,20 @@ pub fn bt_paired() -> Vec<String> {
 /// radio and podcasts from there. zone1970.tab can list several countries per
 /// zone, zone.tab one: read zone.tab first
 pub fn country_code() -> String {
+    country().unwrap_or_else(|| "US".into())
+}
+
+/// `None` with a time zone of no country (GMT, before it is set)
+pub fn country() -> Option<String> {
     let tz = timezone();
     for f in ["/usr/share/zoneinfo/zone.tab", "/usr/share/zoneinfo/zone1970.tab"] {
         if let Ok(t) = fs::read_to_string(f) {
             if let Some(code) = country_of(&t, &tz) {
-                return code;
+                return Some(code);
             }
         }
     }
-    "US".into()
+    None
 }
 
 pub fn country_of(table: &str, tz: &str) -> Option<String> {

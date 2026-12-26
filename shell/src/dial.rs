@@ -62,7 +62,7 @@ pub fn home() -> Option<(&'static str, &'static str)> {
     let sim = MCC.iter().find(|(m, _)| *m == mcc).map(|(_, cc)| *cc);
     match sim {
         Some(cc) => of(cc),
-        None => of(&crate::system::country_code()),
+        None => of(&crate::system::country()?),
     }
 }
 

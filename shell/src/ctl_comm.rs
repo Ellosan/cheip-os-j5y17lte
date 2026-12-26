@@ -69,7 +69,7 @@ fn group<T>(rows: &mut [T], key: impl Fn(&T) -> String, mut set: impl FnMut(&mut
 /// Favorites first, then A to Z with a letter header per group
 pub fn contact_rows(st: &State) -> Vec<ContactRow> {
     let mut list: Vec<&crate::store::Contact> = st.store.data.contacts.iter().collect();
-    list.sort_by(|a, b| b.favorite.cmp(&a.favorite).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    list.sort_by(|a, b| b.favorite.cmp(&a.favorite).then(crate::letters::order(&a.name).cmp(&crate::letters::order(&b.name))));
     let mut rows: Vec<(bool, ContactRow)> = list.into_iter().map(|c| (c.favorite, contact_row(c))).collect();
     group(
         &mut rows,
@@ -106,21 +106,7 @@ fn call_detail(dir: &str, secs: i64) -> String {
 
 /// Letters to keypad digits (T9): "Anna" is 2662
 fn t9(name: &str) -> String {
-    name.to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'a'..='c' => '2',
-            'd'..='f' => '3',
-            'g'..='i' => '4',
-            'j'..='l' => '5',
-            'm'..='o' => '6',
-            'p'..='s' => '7',
-            't'..='v' => '8',
-            'w'..='z' => '9',
-            ' ' => ' ',
-            _ => '1',
-        })
-        .collect()
+    crate::letters::search(name).chars().map(|c| if c == ' ' { ' ' } else { crate::letters::digit(c).unwrap_or('1') }).collect()
 }
 
 /// Contacts for the digits on the keypad: in the number, or a word of the name in T9
@@ -141,7 +127,7 @@ pub fn dial_matches(st: &State, dial: &str) -> Vec<ContactRow> {
             None => None,
         })
         .collect();
-    v.sort_by(|a, b| b.favorite.cmp(&a.favorite).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    v.sort_by(|a, b| b.favorite.cmp(&a.favorite).then(crate::letters::order(&a.name).cmp(&crate::letters::order(&b.name))));
     v
 }
 
@@ -192,13 +178,13 @@ pub fn push_threads(ui: &AppWindow, st: &State) {
     let now = Local::now().naive_local();
     let m = ui.global::<Msg>();
     m.set_modem_ok(st.modem_ok);
-    let q = m.get_query().trim().to_lowercase();
+    let q = crate::letters::search(m.get_query().trim());
     let digits: String = q.chars().filter(|c| c.is_ascii_digit()).collect();
     let hit = |number: &str| {
         q.is_empty()
-            || name_or_number(st, number).to_lowercase().contains(&q)
+            || crate::letters::search(&name_or_number(st, number)).contains(&q)
             || (!digits.is_empty() && number.chars().filter(|c| c.is_ascii_digit()).collect::<String>().contains(&digits))
-            || st.store.data.messages.iter().any(|x| crate::store::same_number(&x.number, number) && x.text.to_lowercase().contains(&q))
+            || st.store.data.messages.iter().any(|x| crate::store::same_number(&x.number, number) && crate::letters::search(&x.text).contains(&q))
     };
     m.set_threads(model(
         st.store
@@ -880,20 +866,20 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
 
     let m = ui.global::<Msg>();
     m.on_pick_search(with!(ui, st, |ui, s, q| {
-        let q = q.trim().to_lowercase();
+        let q = crate::letters::search(q.trim());
         let typed = digits(&q);
         // one row per number: a contact with a mobile and a work number can
         // be written to on either
         let mut v: Vec<ContactRow> = Vec::new();
         for c in &s.store.data.contacts {
-            let by_name = q.is_empty() || c.name.to_lowercase().contains(&q);
+            let by_name = q.is_empty() || crate::letters::search(&c.name).contains(&q);
             for (i, n) in c.numbers.iter().enumerate() {
                 if by_name || (!typed.is_empty() && digits(&n.number).contains(&typed)) {
                     v.push(contact_row_on(c, i));
                 }
             }
         }
-        v.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        v.sort_by(|a, b| crate::letters::order(&a.name).cmp(&crate::letters::order(&b.name)));
         ui.global::<Msg>().set_picks(model(v));
     }));
     m.on_open_thread(with!(ui, st, |ui, s, number| {
