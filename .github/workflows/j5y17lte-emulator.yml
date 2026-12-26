@@ -87,7 +87,7 @@ jobs:
           install: >-
             base-devel git diffutils flex bison python
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-glib2 mingw-w64-ucrt-x86_64-pixman
+            mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-pip mingw-w64-ucrt-x86_64-glib2 mingw-w64-ucrt-x86_64-pixman
             mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-dtc mingw-w64-ucrt-x86_64-mtools
       - name: Build QEMU
@@ -99,6 +99,8 @@ jobs:
           cp "$EMU/qemu/exynos7870_j5.c" qemu-10.1.0/hw/arm/
           cd qemu-10.1.0
           tr -d '\r' < "../$EMU/qemu/galaxy-j5.patch" | patch -p1
+          # QEMU cannot find its bundled wheels under a Windows path
+          python -m pip install --break-system-packages meson==1.8.1 pycotap==1.3.1
           mkdir build && cd build
           ../configure --target-list=aarch64-softmmu --disable-docs --disable-werror --enable-tcg \
             --enable-tools --disable-guest-agent --enable-sdl --disable-gtk --disable-vnc --enable-png
