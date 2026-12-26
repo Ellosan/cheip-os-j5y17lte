@@ -102,7 +102,7 @@ jobs:
           # QEMU cannot find its bundled wheels under a Windows path
           python -m pip install --break-system-packages meson==1.8.1 pycotap==1.3.1
           mkdir build && cd build
-          ../configure --target-list=aarch64-softmmu --disable-docs --disable-werror --enable-tcg \
+          ../configure --prefix=C:/qemu --target-list=aarch64-softmmu --disable-docs --disable-werror --enable-tcg \
             --enable-tools --disable-guest-agent --enable-sdl --disable-gtk --disable-vnc --enable-png
           ninja qemu-system-aarch64.exe qemu-img.exe qemu-io.exe
       - uses: actions/download-artifact@v4
