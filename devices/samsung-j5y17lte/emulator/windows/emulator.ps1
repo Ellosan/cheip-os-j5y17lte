@@ -73,7 +73,27 @@ function Start-Phone([string]$Mode, [string]$Display = 'sdl,grab-mod=rctrl') {
     $p.WorkingDirectory = $Files
     $p.UseShellExecute = $false
     $p.CreateNoWindow = $true
+    $p.RedirectStandardError = $true
     $script:Phone = [Diagnostics.Process]::Start($p)
+    $script:Messages = $script:Phone.StandardError.ReadToEndAsync()
+}
+
+# Why the emulator ended, in its own words
+function Get-Ending {
+    $m = if ($script:Messages -and $script:Messages.Wait(2000)) { $script:Messages.Result.Trim() } else { '' }
+    "The emulator ended (code $($script:Phone.ExitCode)). $m"
+}
+
+# The first start can take a while: Windows checks every new program
+function Wait-Phone([int]$Seconds = 120) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    while ($true) {
+        if (-not (Test-PhoneOn)) { throw (Get-Ending) }
+        try { Send-Phone 'query-status' | Out-Null; return } catch {
+            if ((Get-Date) -gt $end) { throw "The emulator did not answer in $Seconds seconds: $_" }
+        }
+        Start-Sleep 1
+    }
 }
 
 # One command to the running emulator (QEMU's QMP), its answer as an object
@@ -138,9 +158,21 @@ if ($SelfTest) {
     Write-Partition 'RECOVERY' (Join-Path $Files 'shrp-emulator.img')
     Start-Phone 'recovery' 'none'
     try {
+        $began = Get-Date
+        try { Wait-Phone } catch {
+            # what it is doing instead: processor time, threads, libraries, error windows
+            $script:Phone.Refresh()
+            $script:Phone | Format-List Id, HasExited, Responding, CPU, WorkingSet64, MainWindowTitle | Out-String
+            $script:Phone.Threads | Group-Object ThreadState, WaitReason | Format-Table Count, Name -AutoSize | Out-String
+            $script:Phone.Modules | ForEach-Object FileName | Out-String
+            Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'WerFault' } | Format-Table Name, MainWindowTitle | Out-String
+            Get-WinEvent -FilterHashtable @{LogName = 'Application'; StartTime = $began.AddMinutes(-1) } -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List Message | Out-String
+            throw
+        }
+        "answered after $([int]((Get-Date) - $began).TotalSeconds) s"
         foreach ($n in 1..12) {
             Start-Sleep 10
-            if (-not (Test-PhoneOn)) { throw "the emulator ended: $($script:Phone.ExitCode)" }
+            if (-not (Test-PhoneOn)) { throw (Get-Ending) }
             Save-Picture (Join-Path (Resolve-Path $Out) "windows-$n.png")
         }
         Send-Keys @('f3')
@@ -149,7 +181,7 @@ if ($SelfTest) {
     Start-Phone 'recovery'
     try {
         Start-Sleep 20
-        if (-not (Test-PhoneOn)) { throw "the emulator with its window ended: $($script:Phone.ExitCode)" }
+        if (-not (Test-PhoneOn)) { throw (Get-Ending) }
     } finally { if (Test-PhoneOn) { $script:Phone.Kill(); $script:Phone.WaitForExit() } }
     'self-test passed'
     exit 0
@@ -241,7 +273,9 @@ $timer.Add_Tick({
             $script:Was = $is
             foreach ($b in $on) { $b.Enabled = $is }
             foreach ($b in $off) { $b.Enabled = -not $is }
-            $status.Text = if ($is) { "The phone is on. Mouse = finger.`nStarting takes a few minutes: it is slower than the real phone." } else { 'The phone is off.' }
+            $status.Text = if ($is) { "The phone is on. Mouse = finger.`nStarting takes a few minutes: it is slower than the real phone." }
+            elseif ($script:Phone -and $script:Phone.ExitCode -gt 0) { "The phone is off.`n" + (Get-Ending) }
+            else { 'The phone is off.' }
         }
     })
 $timer.Start()

@@ -521,6 +521,7 @@ struct RegChip {
     uint8_t r[256], at;
     bool addressed;
     bool rtc;
+    bool pmu;              /* the S2MPU05 itself, with interrupts */
     time_t offset;         /* between the phone's clock and the PC's */
     RegChip *pmic;         /* the clock's alarm goes through the power chip */
     QEMUTimer *alarm;
@@ -620,11 +621,11 @@ static int rc_send(I2CSlave *i2c, uint8_t v)
         timer_mod(s->alarm, qemu_clock_get_ms(QEMU_CLOCK_HOST));
         v = 0;                            /* the bits clear themselves */
     }
-    if (!s->rtc && s->at >= PMIC_INT1 && s->at < PMIC_INT1M) {
+    if (s->pmu && s->at >= PMIC_INT1 && s->at < PMIC_INT1M) {
         v = s->r[s->at] & ~v;
     }
     s->r[s->at++] = v;
-    if (!s->rtc) {
+    if (s->pmu) {
         pmic_irq(s);
     }
     return 0;
@@ -635,7 +636,7 @@ static uint8_t rc_recv(I2CSlave *i2c)
     RegChip *s = J5_REGCHIP(i2c);
     uint8_t v = s->r[s->at];
 
-    if (!s->rtc && s->at >= PMIC_INT1 && s->at < PMIC_INT1M) {
+    if (s->pmu && s->at >= PMIC_INT1 && s->at < PMIC_INT1M) {
         s->r[s->at] = 0;
         pmic_irq(s);
     }
@@ -649,7 +650,7 @@ static void rc_realize(DeviceState *dev, Error **errp)
 
     if (s->rtc) {
         s->alarm = timer_new_ms(QEMU_CLOCK_HOST, rtc_alarm, s);
-    } else {
+    } else if (s->pmu) {
         qdev_init_gpio_out(dev, &s->irq, 1);
         memset(s->r + PMIC_INT1M, 0xff, 3);
     }
@@ -657,6 +658,7 @@ static void rc_realize(DeviceState *dev, Error **errp)
 
 static const Property rc_properties[] = {
     DEFINE_PROP_BOOL("rtc", RegChip, rtc, false),
+    DEFINE_PROP_BOOL("pmu", RegChip, pmu, false),
 };
 
 static void rc_class_init(ObjectClass *klass, const void *data)
@@ -668,6 +670,61 @@ static void rc_class_init(ObjectClass *klass, const void *data)
     k->recv = rc_recv;
     DEVICE_CLASS(klass)->realize = rc_realize;
     device_class_set_props(DEVICE_CLASS(klass), rc_properties);
+}
+
+/* ---- Fuel gauge of the S2MU005: registers of 16 bits, low byte first ---- */
+
+#define TYPE_J5_GAUGE "j5-gauge"
+OBJECT_DECLARE_SIMPLE_TYPE(GaugeState, J5_GAUGE)
+
+struct GaugeState {
+    I2CSlave parent_obj;
+    uint8_t r[256], at;
+    bool addressed;
+};
+
+static int gauge_event(I2CSlave *i2c, enum i2c_event e)
+{
+    GaugeState *s = J5_GAUGE(i2c);
+
+    if (e == I2C_START_SEND) {
+        s->addressed = false;
+    } else if (e == I2C_START_RECV) {     /* 3.95 V, 78 %, using 250 mA */
+        stw_le_p(s->r + 0x04, 3950 * 8192 / 1000);
+        stw_le_p(s->r + 0x06, 250 * 4096 / 1000);
+        stw_le_p(s->r + 0x08, 7850 * 16384 / 10000);
+        stw_le_p(s->r + 0x0a, s->r[0x0c] == 0x27 ? 3950 * 4096 / 1000 :
+                                                   250 * 4096 / 1000);
+    }
+    return 0;
+}
+
+static int gauge_send(I2CSlave *i2c, uint8_t v)
+{
+    GaugeState *s = J5_GAUGE(i2c);
+
+    if (!s->addressed) {
+        s->at = v;
+        s->addressed = true;
+    } else {
+        s->r[s->at++] = v;
+    }
+    return 0;
+}
+
+static uint8_t gauge_recv(I2CSlave *i2c)
+{
+    GaugeState *s = J5_GAUGE(i2c);
+    return s->r[s->at++];
+}
+
+static void gauge_class_init(ObjectClass *klass, const void *data)
+{
+    I2CSlaveClass *k = I2C_SLAVE_CLASS(klass);
+
+    k->event = gauge_event;
+    k->send = gauge_send;
+    k->recv = gauge_recv;
 }
 
 /* ---- Touchscreen, Imagis IST3038H ---- */
@@ -939,7 +996,7 @@ static void io_reset(DeviceState *dev)
         { 0x10460100, 256, 4, 0 }, { 0x10460120, 205, 4, 0 },
         { 0x10460140, 205, 4, 0 }, { 0x10900100, 200, 4, 0 },
         { 0x10800100, 200, 4, 0 }, { 0x148d0100, 230, 4, 1 },
-        { 0x148d01c0, 252, 4, 2 }, { 0x13730100, 295, 4, 2 },
+        { 0x148d01c0, 252, 4, 2 }, { 0x13730100, 400, 13, 4 },
         { 0x11460100, 216, 4, 1 }, { 0x144d0100, 205, 4, 1 },
     };
 
@@ -950,6 +1007,11 @@ static void io_reset(DeviceState *dev)
         *io_reg(s, pll[i].a) = BIT(31) | BIT(29) | pll[i].m << 16 |
                                pll[i].p << 8 | pll[i].s;
     }
+    *io_reg(s, 0x104604a0) = 9;           /* 667 MHz / 10 for the slow bus, */
+    *io_reg(s, 0x10460484) = 2;           /* / 3 for storage and USB, */
+    *io_reg(s, 0x10460470) = 3;           /* / 4 for the display, */
+    *io_reg(s, 0x10460430) = 4;           /* / 5 for the fast I2C */
+    *io_reg(s, 0x10130028) = 1;           /* the temperature sensor is ready */
     *io_reg(s, 0x10100000) = 0xe7870000;  /* the chip's number */
     *io_reg(s, 0x10100010) = 0x10;
     *io_reg(s, 0x1360c120) = 0x5533210a;  /* USB controller */
@@ -1771,12 +1833,29 @@ static void j5_init(MachineState *machine)
 
     /* the power chip and its clock */
     d = j5_i2c(0x10510000, SPI(0x173), TYPE_J5_HSI2C);
-    pmic = i2c_slave_create_simple(J5_HSI2C(d)->bus, TYPE_J5_REGCHIP, 0x66);
+    pmic = i2c_slave_new(TYPE_J5_REGCHIP, 0x66);
+    qdev_prop_set_bit(DEVICE(pmic), "pmu", true);
+    i2c_slave_realize_and_unref(pmic, J5_HSI2C(d)->bus, &error_fatal);
     qdev_connect_gpio_out(DEVICE(pmic), 0, qdev_get_gpio_in(io, 2));
     chip = i2c_slave_new(TYPE_J5_REGCHIP, 0x06);
     qdev_prop_set_bit(DEVICE(chip), "rtc", true);
     J5_REGCHIP(chip)->pmic = J5_REGCHIP(pmic);
     i2c_slave_realize_and_unref(chip, J5_HSI2C(d)->bus, &error_fatal);
+
+    /* the battery's chip: its gauge, and its charger with no cable in */
+    d = j5_i2c(0x13830000, SPI(0x1a8), "exynos4210.i2c");
+    i2c_slave_create_simple(I2C_BUS(qdev_get_child_bus(d, "i2c")),
+                            TYPE_J5_GAUGE, 0x3b);
+    d = j5_i2c(0x13870000, SPI(0x1ac), "exynos4210.i2c");
+    chip = i2c_slave_create_simple(I2C_BUS(qdev_get_child_bus(d, "i2c")),
+                                   TYPE_J5_REGCHIP, 0x3d);
+    J5_REGCHIP(chip)->r[0x73] = 4;     /* the chip's revision */
+    /* speaker, sensors, camera, lens, NFC: buses with nobody on them */
+    j5_i2c(0x13860000, SPI(0x1ab), "exynos4210.i2c");
+    j5_i2c(0x13880000, SPI(0x1ad), "exynos4210.i2c");
+    j5_i2c(0x138a0000, SPI(0x1c1), TYPE_J5_HSI2C);
+    j5_i2c(0x138b0000, SPI(0x1c2), TYPE_J5_HSI2C);
+    j5_i2c(0x138f0000, SPI(0x1c8), TYPE_J5_HSI2C);
 
     d = j5_i2c(0x13890000, SPI(0x1ae), "exynos4210.i2c");
     chip = i2c_slave_create_simple(I2C_BUS(qdev_get_child_bus(d, "i2c")),
@@ -1871,6 +1950,8 @@ static const TypeInfo j5_types[] = {
       .class_init = hs_class_init },
     { .name = TYPE_J5_REGCHIP, .parent = TYPE_I2C_SLAVE,
       .instance_size = sizeof(RegChip), .class_init = rc_class_init },
+    { .name = TYPE_J5_GAUGE, .parent = TYPE_I2C_SLAVE,
+      .instance_size = sizeof(GaugeState), .class_init = gauge_class_init },
     { .name = TYPE_J5_TOUCH, .parent = TYPE_I2C_SLAVE,
       .instance_size = sizeof(TouchState), .class_init = touch_class_init },
     { .name = TYPE_J5_IO, .parent = TYPE_SYS_BUS_DEVICE,
