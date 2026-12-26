@@ -1,0 +1,176 @@
+--- a/hw/arm/meson.build
++++ b/hw/arm/meson.build
+@@ -72,6 +72,7 @@
+ arm_common_ss.add(when: 'CONFIG_ARM_SMMUV3', if_true: files('smmu-common.c'))
+ arm_common_ss.add(when: 'CONFIG_COLLIE', if_true: files('collie.c'))
+ arm_common_ss.add(when: 'CONFIG_EXYNOS4', if_true: files('exynos4_boards.c'))
++arm_ss.add(when: ['CONFIG_EXYNOS4', 'TARGET_AARCH64'], if_true: files('exynos7870_j5.c'))
+ arm_common_ss.add(when: 'CONFIG_MAX78000FTHR', if_true: files('max78000fthr.c'))
+ arm_common_ss.add(when: 'CONFIG_NETDUINO2', if_true: files('netduino2.c'))
+ arm_common_ss.add(when: 'CONFIG_RASPI', if_true: files('bcm2835_peripherals.c'))
+--- a/hw/sd/sd.c
++++ b/hw/sd/sd.c
+@@ -172,6 +172,14 @@
+     uint32_t data_offset;
+     size_t data_size;
+     uint8_t data[512];
++    /*
++     * Transfers of many blocks go to the file in one piece: one request per
++     * 512 bytes, with the global lock held, is a hundred times slower.
++     */
++    uint8_t *batch;
++    uint64_t batch_at;
++    uint32_t batch_len;
++    bool batch_dirty;
+     QEMUTimer *ocr_power_timer;
+     uint8_t dat_lines;
+     bool cmd_line;
+@@ -1054,22 +1062,62 @@
+     },
+ };
+ 
++#define SD_BATCH (64 * KiB)
++
++static void sd_batch_flush(SDState *sd)
++{
++    if (sd->batch_dirty && sd->batch_len &&
++        blk_pwrite(sd->blk, sd->batch_at, sd->batch_len, sd->batch, 0) < 0) {
++        fprintf(stderr, "sd_blk_write: write error on host side\n");
++        sd->card_status |= CARD_ECC_FAILED;
++    }
++    sd->batch_dirty = false;
++    sd->batch_len = 0;
++}
++
+ static void sd_blk_read(SDState *sd, uint64_t addr, uint32_t len)
+ {
+     trace_sdcard_read_block(addr, len);
+     addr += sd_bootpart_offset(sd);
+-    if (!sd->blk || blk_pread(sd->blk, addr, len, sd->data, 0) < 0) {
+-        fprintf(stderr, "sd_blk_read: read error on host side\n");
++    if (sd->batch_dirty || addr < sd->batch_at ||
++        addr + len > sd->batch_at + sd->batch_len) {
++        int64_t end = sd->blk ? blk_getlength(sd->blk) : 0;
++
++        sd_batch_flush(sd);
++        if (!sd->batch) {
++            sd->batch = g_malloc(SD_BATCH);
++        }
++        if (addr + len > end ||
++            blk_pread(sd->blk, addr, MIN(SD_BATCH, end - addr),
++                      sd->batch, 0) < 0) {
++            fprintf(stderr, "sd_blk_read: read error on host side\n");
++            return;
++        }
++        sd->batch_at = addr;
++        sd->batch_len = MIN(SD_BATCH, end - addr);
+     }
++    memcpy(sd->data, sd->batch + (addr - sd->batch_at), len);
+ }
+ 
+ static void sd_blk_write(SDState *sd, uint64_t addr, uint32_t len)
+ {
+     trace_sdcard_write_block(addr, len);
+     addr += sd_bootpart_offset(sd);
+-    if (!sd->blk || blk_pwrite(sd->blk, addr, len, sd->data, 0) < 0) {
+-        fprintf(stderr, "sd_blk_write: write error on host side\n");
++    if (!sd->batch) {
++        sd->batch = g_malloc(SD_BATCH);
+     }
++    if (!sd->batch_dirty) {
++        sd->batch_len = 0;      /* what was read ahead is out of date */
++    } else if (addr != sd->batch_at + sd->batch_len ||
++               sd->batch_len + len > SD_BATCH) {
++        sd_batch_flush(sd);
++    }
++    if (!sd->batch_len) {
++        sd->batch_at = addr;
++    }
++    memcpy(sd->batch + sd->batch_len, sd->data, len);
++    sd->batch_len += len;
++    sd->batch_dirty = true;
+ }
+ 
+ static void sd_erase(SDState *sd)
+@@ -1108,6 +1156,23 @@
+     sd->erase_end = INVALID_ADDRESS;
+     sd->csd[14] |= 0x40;
+ 
++    if (!sdsc) {
++        /*
++         * One request instead of one per 512 bytes: formatting erases
++         * gigabytes. Erased eMMC reads as zero (EXT_CSD ERASED_MEM_CONT 0).
++         */
++        uint64_t len = MIN(erase_end + erase_len, sd->size) - erase_start;
++
++        sd_batch_flush(sd);
++
++        if (sd->blk && erase_end >= erase_start &&
++            blk_pwrite_zeroes(sd->blk, erase_start + sd_bootpart_offset(sd), len,
++                              BDRV_REQ_MAY_UNMAP) < 0) {
++            sd->card_status |= CARD_ECC_FAILED;
++        }
++        return;
++    }
++
+     memset(sd->data, 0xff, erase_len);
+     for (erase_addr = erase_start; erase_addr <= erase_end;
+          erase_addr += erase_len) {
+@@ -2242,6 +2307,10 @@
+         return 0;
+     }
+ 
++    if (sd->batch_dirty) {
++        sd_batch_flush(sd);     /* the write before this command is over */
++    }
++
+     if (sd->state == sd_inactive_state) {
+         rtype = sd_illegal;
+         goto send_response;
+@@ -2410,6 +2479,7 @@
+             /* TODO: Check CRC before committing */
+             sd->state = sd_programming_state;
+             sd_blk_write(sd, sd->data_start, sd->data_offset);
++            sd_batch_flush(sd);
+             sd->blk_written ++;
+             sd->csd[14] |= 0x40;
+             /* Bzzzzzzztt .... Operation complete.  */
+@@ -2445,6 +2515,9 @@
+             if (sd->multi_blk_cnt != 0) {
+                 if (--sd->multi_blk_cnt == 0) {
+                     /* Stop! */
++                    if (sd->batch_dirty) {
++                        sd_batch_flush(sd);
++                    }
+                     sd->state = sd_transfer_state;
+                     break;
+                 }
+--- a/ui/sdl2.c
++++ b/ui/sdl2.c
+@@ -85,6 +85,15 @@
+     }
+     assert(!scon->real_window);
+ 
++    /* A phone's screen is taller than most PC screens: fit it, keep its shape */
++    int w = surface_width(scon->surface), h = surface_height(scon->surface);
++    SDL_Rect room;
++    if (SDL_GetDisplayUsableBounds(0, &room) == 0 && room.h > 200 &&
++        h > room.h - 80) {
++        w = w * (room.h - 80) / h;
++        h = room.h - 80;
++    }
++
+     if (gui_fullscreen) {
+         flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+     } else {
+@@ -101,9 +110,7 @@
+ 
+     scon->real_window = SDL_CreateWindow("", SDL_WINDOWPOS_UNDEFINED,
+                                          SDL_WINDOWPOS_UNDEFINED,
+-                                         surface_width(scon->surface),
+-                                         surface_height(scon->surface),
+-                                         flags);
++                                         w, h, flags);
+     if (scon->opengl) {
+         const char *driver = "opengl";
+ 

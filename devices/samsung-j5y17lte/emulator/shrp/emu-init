@@ -1,0 +1,47 @@
+#!/emu/busybox sh
+# Starts SHRP's own programs on the Linux 7.3 kernel: what Android's init does
+# for a recovery, and nothing else. Only for the emulator, never for a phone.
+b=/emu/busybox
+$b mount -t proc proc /proc
+$b mount -t sysfs sys /sys
+$b mount -t devtmpfs dev /dev
+# the phone's own kernel has no DRM device: SHRP must use the framebuffer here too
+$b mkdir -p /dev/pts /dev/block /dev/graphics /tmp /mnt /data /cache /emu/bin
+$b mount -t devpts devpts /dev/pts
+$b mount -t tmpfs tmp /tmp
+$b chmod 1777 /tmp
+$b ln -sf /proc/self/fd /dev/fd
+$b insmod /emu/evdev.ko
+$b insmod /emu/imagis.ko
+$b sleep 1
+echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null
+for v in /sys/class/vtconsole/vtcon*; do
+	$b grep -q frame "$v/name" && echo 0 > "$v/bind"
+done
+$b rm -rf /dev/dri
+$b ln -sf /dev/fb0 /dev/graphics/fb0
+names=/dev/block/platform/13540000.dwmmc0/by-name
+$b mkdir -p $names
+# Android's names and folders for the storage
+for u in /sys/class/block/mmcblk*/uevent; do
+	MAJOR=; MINOR=; DEVNAME=; PARTNAME=
+	while IFS='=' read -r k v; do
+		case "$k" in MAJOR) MAJOR=$v ;; MINOR) MINOR=$v ;; DEVNAME) DEVNAME=$v ;; PARTNAME) PARTNAME=$v ;; esac
+	done < "$u"
+	$b rm -f "/dev/$DEVNAME"
+	case "$DEVNAME" in
+	mmcblk2*) node="mmcblk1${DEVNAME#mmcblk2}" ;;	# Samsung's kernel counts the card as 1
+	*) node=$DEVNAME ;;
+	esac
+	$b mknod "/dev/block/$node" b "$MAJOR" "$MINOR"
+	[ -z "$PARTNAME" ] || $b ln -sf "/dev/block/$node" "$names/$PARTNAME"
+done
+for n in 0 1 2 3 4 5 6 7; do $b [ -e /dev/block/loop$n ] || $b mknod /dev/block/loop$n b 7 $n; done
+export PATH=/sbin:/system/bin:/system/xbin LD_LIBRARY_PATH=.:/sbin ANDROID_ROOT=/system \
+	ANDROID_DATA=/data ANDROID_CACHE=/cache EXTERNAL_STORAGE=/sdcard TERM=linux HOME=/ TMPDIR=/tmp
+[ ! -e /dev/ttySAC2 ] || $b setsid $b sh -c 'exec /emu/busybox sh </dev/ttySAC2 >/dev/ttySAC2 2>&1' &
+while :; do
+	LD_PRELOAD=/emu/libemuashmem.so /sbin/recovery > /tmp/recovery.out 2>&1
+	echo "recovery ended: $?" > /dev/kmsg
+	$b sleep 2
+done

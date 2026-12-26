@@ -1,0 +1,141 @@
+name: Galaxy J5 2017, emulator for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [j5y17lte-emulator]
+    paths:
+      - .github/workflows/j5y17lte-emulator.yml
+      - devices/samsung-j5y17lte/emulator/**
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: j5y17lte-emulator
+  cancel-in-progress: true
+
+env:
+  EMU: devices/samsung-j5y17lte/emulator
+
+jobs:
+  phone:
+    # The emulated phone's files: a new eMMC with SHRP, and the microSD folder
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu qemu-utils zstd unzip
+      - name: Cheip OS images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p images
+          gh run download "$(cat "$EMU/images.txt")" -R "$GITHUB_REPOSITORY" -n j5-linux-7.3-cheip -D images
+          ls -l images
+      - name: SHRP
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o shrp.zip \
+            https://sourceforge.net/projects/shrp/files/j5y17lte/SHRP_v3.1_j5y17lte_1633258200.zip/download
+          echo "5efc17c04a74cc23907c9b84a0f4d92567f1c0030c22391c059def4361ca428e  shrp.zip" | sha256sum -c
+          mkdir shrp && unzip -q shrp.zip -d shrp
+          cp "$(find shrp -name recovery.img | head -1)" recovery.img
+          echo "4ae368a081d110b8e58132595a76a39d5cd8577a0f9497c1b4f83eeef873044b  recovery.img" | sha256sum -c
+      - name: New phone
+        run: |
+          mkdir -p root tools out/files out/microSD
+          unzip -p images/j5-cheip-recovery.zip rootfs.tar.gz |
+            tar -xz -C root --wildcards --no-same-owner './usr/lib/modules/*/kernel/drivers/input/*' ./usr/bin/busybox './usr/lib/ld-musl-aarch64.so.1'
+          cp root/usr/bin/busybox root/usr/lib/ld-musl-aarch64.so.1 "$EMU/shrp/emu-init" tools/
+          for m in imagis evdev; do zstd -qd "$(find root -name "$m.ko.zst")" -o "tools/$m.ko"; done
+          aarch64-linux-gnu-gcc -O2 -fPIC -shared -nostdlib -Wl,--allow-shlib-undefined -Wl,-soname,libemuashmem.so -Wl,--hash-style=both \
+            -Wl,-z,max-page-size=4096 -o tools/libemuashmem.so "$EMU/shrp/ashmem.c"
+          python3 -I "$EMU/shrp/shrp4emu.py" recovery.img images/j5-cheip-2-sdcard-boot.img tools out/files/shrp-emulator.img
+          python3 "$EMU/mkdisk.py" phone.raw out/files/shrp-emulator.img > out/files/partitions.txt
+          qemu-img convert -O qcow2 phone.raw out/files/new-phone.qcow2
+          cp images/j5-cheip-recovery.zip images/j5-cheip-*-boot.img out/microSD/ 2>/dev/null || true
+          cp images/j5-cheip-recovery.zip out/microSD/
+          cat out/files/partitions.txt; ls -lR out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-files
+          path: out
+          compression-level: 1
+          retention-days: 3
+
+  windows:
+    runs-on: windows-2025
+    needs: phone
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel git diffutils flex bison python
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-glib2 mingw-w64-ucrt-x86_64-pixman
+            mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-dtc mingw-w64-ucrt-x86_64-mtools
+      - name: Build QEMU
+        run: |
+          curl -fsSL --retry 5 -o qemu.tar.xz https://download.qemu.org/qemu-10.1.0.tar.xz
+          echo "e0517349b50ca73ebec2fa85b06050d5c463ca65c738833bd8fc1f15f180be51 *qemu.tar.xz" | sha256sum -c
+          # links to files that come later in the archive fail on Windows: not needed here
+          tar -xf qemu.tar.xz || true
+          cp "$EMU/qemu/exynos7870_j5.c" qemu-10.1.0/hw/arm/
+          cd qemu-10.1.0
+          tr -d '\r' < "../$EMU/qemu/galaxy-j5.patch" | patch -p1
+          mkdir build && cd build
+          ../configure --target-list=aarch64-softmmu --disable-docs --disable-werror --enable-tcg \
+            --enable-tools --disable-guest-agent --enable-sdl --disable-gtk --disable-vnc --enable-png
+          ninja qemu-system-aarch64.exe qemu-img.exe qemu-io.exe
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone-files
+          path: package
+      - name: Package
+        run: |
+          cp "$EMU/windows/Start emulator.cmd" "$EMU/windows/READ ME FIRST.txt" package/
+          cp "$EMU/windows/emulator.ps1" package/files/
+          unix2dos -q package/*.cmd package/*.txt package/files/emulator.ps1 2>/dev/null || sed -i 's/\r*$/\r/' package/*.cmd package/*.txt package/files/emulator.ps1
+          cp qemu-10.1.0/build/{qemu-system-aarch64,qemu-img,qemu-io}.exe package/files/
+          for t in mtools mformat mcopy mdir; do cp "/ucrt64/bin/$t.exe" package/files/ 2>/dev/null || cp /ucrt64/bin/mtools.exe "package/files/$t.exe"; done
+          strip package/files/*.exe
+          for f in package/files/*.exe; do ldd "$f"; done | awk '$3 ~ /^\/ucrt64\// {print $3}' | sort -u | xargs -I{} cp {} package/files/
+          mkdir -p package/files/licenses && cp qemu-10.1.0/COPYING qemu-10.1.0/LICENSE package/files/licenses/
+          ls -l package package/files
+      - name: Test it as the user would start it
+        shell: powershell
+        run: |
+          # without MSYS2 on the PATH: only the package's own files
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          New-Item -ItemType Directory test, shots | Out-Null
+          Copy-Item package\files test\files -Recurse
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File test\files\emulator.ps1 -SelfTest -Out shots
+          $code = $LASTEXITCODE
+          Get-Content test\phone\log.txt -Tail 40 -ErrorAction SilentlyContinue
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-pictures
+          path: shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: galaxy-j5-emulator-windows
+          path: package
+          compression-level: 1

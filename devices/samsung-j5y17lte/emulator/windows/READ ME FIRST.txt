@@ -1,0 +1,47 @@
+GALAXY J5 (2017) EMULATOR
+=========================
+
+A Galaxy J5 on your PC, to rehearse the installation and try Cheip OS before
+you touch the real phone. It cannot reach or change a real phone.
+
+START
+  1. Extract the whole zip to a normal folder (needs about 10 GB free).
+  2. Double-click "Start emulator". If Windows shows a blue "protected your
+     PC" box: More info > Run anyway.
+
+A small window with the phone's controls opens. The phone's screen opens in a
+second window when you turn it on. The mouse is your finger.
+
+REHEARSE THE INSTALLATION
+  1. "Turn on in recovery (SHRP)". Wait for SHRP's screen.
+  2. Tap the orange tick.
+  3. Flash > orange round button > Micro SD card > j5-cheip-recovery.zip
+     > orange tick > Flash.
+  4. Let it finish. Do not close anything: it is much slower than the phone.
+  5. Back to the home screen > Reboot > System.
+
+Files you put in the "microSD" folder are on the phone's microSD card the
+next time you turn it on.
+
+TRY A TEST IMAGE (steps 1 to 12)
+  Turn the phone off, "Flash an image, like Odin does...", choose the .img,
+  then Yes (BOOT). Turn it on.
+
+IF SOMETHING GOES WRONG
+  "Save a picture of the screen", and send that picture with the file
+  phone\log.txt.
+  "Start over with a new phone" brings back a clean phone.
+
+WHAT IS LIKE THE REAL PHONE
+  The same boot images, start-up checks, partitions names, Linux kernel,
+  drivers for storage, microSD, touch, buttons and power chip, Cheip OS
+  itself, and SHRP's own programs and screens.
+
+WHAT IS NOT
+  - SHRP runs on Cheip OS's Linux 7.3 kernel here. On the phone it brings its
+    own Samsung 3.18 kernel. Use the normal SHRP file for the real phone,
+    never "shrp-emulator.img".
+  - The screen panel, brightness, battery and charging, cameras, sound, Wi-Fi,
+    Bluetooth, NFC, vibration, SIM cards, calls, SMS and 4G do not exist here.
+    Only the real phone can show whether those work.
+  - Speed. The real phone is much faster.
