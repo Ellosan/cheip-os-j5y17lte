@@ -216,7 +216,14 @@ static const DECLARE_TLV_DB_RANGE(cod_dvol_tlv,
 static const DECLARE_TLV_DB_SCALE(cod_pga_tlv, -1650, 150, 0);
 static const DECLARE_TLV_DB_SCALE(cod_ep_tlv, 0, 100, 0);
 
+/* What both sides play: a call comes in the left channel only */
+static const char * const cod_mono_text[] = {
+	"Disable", "R", "L", "LR-Invert", "(L+R)/2", "L+R",
+};
+static SOC_ENUM_SINGLE_DECL(cod_mono_enum, COD_DAC1, 4, cod_mono_text);
+
 static const struct snd_kcontrol_new cod3026x_controls[] = {
+	SOC_ENUM("Mono Mix Mode", cod_mono_enum),
 	SOC_DOUBLE_R_TLV("DAC Playback Volume", COD_DAC_L_VOL, COD_DAC_R_VOL,
 			 0, 0x96, 1, cod_dvol_tlv),
 	SOC_SINGLE("DAC Playback Switch", COD_DAC1, 1, 1, 1),

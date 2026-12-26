@@ -6,7 +6,7 @@
 maintainer="Ellosan <Ellosan@users.noreply.github.com>"
 pkgname=linux-postmarketos-exynos7870
 pkgver=7.3.8
-pkgrel=7
+pkgrel=8
 pkgdesc="Exynos 7870 Linux 7.3 for the Galaxy J5 2017 (Cheip OS)"
 arch="aarch64"
 _carch="arm64"
@@ -59,6 +59,7 @@ source="
 	0004-nfc-s3fwrn5-clock-request-of-exynos7870.patch
 	0005-ASoC-build-the-galaxy-j5-2017-sound-drivers.patch
 	0006-i2c-misc-modem-of-the-galaxy-j5-2017.patch
+	0007-ASoC-s1402x-connect-the-modem-during-a-call.patch
 	add-drivers.sh
 	cod3026x.c
 	j5y17_cod3026x.c
@@ -115,8 +116,9 @@ f76b40ffc83d3e9f3dd0768402f0026865e1abb773a4d8a801defa18c60a346fdda9331c9c95203a
 f52c3d26fe285022dbc26e1363902602d506bacb1944940e170b025691b775f7e85e3d298fd52e50de29720ec5085da1691adb6fa9a78659932d65b2f873bfc8  0004-nfc-s3fwrn5-clock-request-of-exynos7870.patch
 5516eb045014e71fb5ba678152a57bd5f4989b062ba0f2eab42a135e47a631eec7d9cf5487b4fc002ca62be1756fb52a645f050f7c5549509818790f9728e17b  0005-ASoC-build-the-galaxy-j5-2017-sound-drivers.patch
 19fdc92780649bec5b0128cf0f525eeb001ba1165cad11f4acfcb391fc412e3d915b470da297ac055127894b14bc40afe00578ec2d98cb49a67a547670f8907c  0006-i2c-misc-modem-of-the-galaxy-j5-2017.patch
+295709920740290d99ea01a7dd0008b7ededfd304a093b76e68a359bbbe40756032b984bacaaffaedaa3d93b067c1e3fc38f928324c08ad46c86a3161a97dc49  0007-ASoC-s1402x-connect-the-modem-during-a-call.patch
 ef956ccd9096c8eee92e643c441b89070c26f7fb7b006c5549dec3d604bdfdf0cdd6c6968e5f5ee5b936ea53adcb0fa546719244b0e58e53230bd975a2d21198  add-drivers.sh
-5ea2c2d89ccafad220eee8851363b531427262105d4aa755508c226a9c44f68f8f79176f4517b6af9832794b1b3ea5bd68ac60e433c2e96bedbbd3a3730293ee  cod3026x.c
+5253df63f54b2f85609732adcff127906e07abe90ae277fb6475613de136cd1397882235baaea3b35d553a9413effabeaea18f0da5700675f1f9a8cdd9cce811  cod3026x.c
 cfc5419ef7f19bc6be8a37580a240c43f432e385f5b74f445c5e617ff0d9a20ba1f4ae8e9a841d52ff055b7c5972be1655a3f0530a67c3acd602049d33ccc9f1  j5y17_cod3026x.c
 ea5ac58e10f9f6280d9d50d24bb9a63b920993fa5469601aba22d2fe62b52ef2fdab31624c1d0d556b30112709e52f1f34a1faf96940dba21de235768bf6f7dc  j5y17-modem.c
 945702b49e2221f96ae9035ed80656870ab0ec8ee82457f08c60398d756fda06ad65b550b6907e4c92bb764d3510644b51b053fc33c4d08d3bae2cd4fc633880  panel-samsung-s6e8aa5x01-j5y17.c

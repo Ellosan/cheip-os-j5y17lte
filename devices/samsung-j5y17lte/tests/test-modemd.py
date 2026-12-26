@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-"""SIM PIN, carriers and SMS of j5-modemd, with a pretend modem. Needs no phone.
+"""SIM PIN, carriers, SMS and calls of j5-modemd, with a pretend modem. Needs no phone.
 
 The modem's side follows libsamsung-ipc (sec.h, sms.h, gprs.h), the computer's
 side the MBIM 1.0 tables of libmbim.
 Usage: python3 test-modemd.py [test name]
 """
-import importlib.machinery, importlib.util, os, select, socket, struct, sys, tempfile, threading, traceback
+import importlib.machinery, importlib.util, json, os, select, socket, struct, sys, tempfile, threading, traceback
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 PATH = os.path.join(HERE, "../pmaports/device-samsung-j5y17lte/j5-modemd")
@@ -39,12 +39,44 @@ class Bench:
         pair = lambda: socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         a, self.modem = pair(); b, self.rfs = pair(); c, self.host = pair()
         self.tid, self.notes, self.imsi = 0, [], imsi
-        t = self.t = self.m.Translator(a.detach(), b.detach(), c.detach())
+        door = self.m.STATE + "/calls"
+        t = self.t = self.m.Translator(a.detach(), b.detach(), c.detach(), self.m.open_door(door))
         threading.Thread(target=t.run, daemon=True).start()
         self.host.send(struct.pack("<IIII", 1, 16, 1, 4096))
         self.get_host()
         self.out(0x0101, NOTI, b"\0")
         self.out(0x0501, NOTI, sim)
+        self.shell, self.lines = socket.socket(socket.AF_UNIX), b""
+        self.shell.connect(door)
+        self.calls = self.hear()
+
+    def hear(self, wait=3):
+        """The next line the shell gets."""
+        while b"\n" not in self.lines:
+            assert select.select([self.shell], [], [], wait)[0], "nothing told to the shell"
+            self.lines += self.shell.recv(4096)
+        line, self.lines = self.lines.split(b"\n", 1)
+        self.calls = json.loads(line)
+        return self.calls
+
+    def until(self, *states, wait=5):
+        """Until the shell is told these states of the calls."""
+        while [c["state"] for c in self.calls["calls"]] != list(states):
+            self.hear(wait)
+        return self.calls["calls"]
+
+    def order(self, do, **more):
+        self.shell.send(json.dumps(dict(more, do=do)).encode() + b"\n")
+        while "error" not in self.hear():
+            pass
+        return self.calls["error"]
+
+    def listing(self, *calls):
+        """Answers what calls there are: (id, 1 outgoing, state, number, type)."""
+        self.asked(0x0206)
+        self.out(0x0206, RESP, bytes([len(calls)]) + b"".join(
+            struct.pack("<HBBBBBB", kind, i, way, state, 0, len(n), 0x81) + n.encode()
+            for i, way, state, n, kind in calls))
 
     def out(self, cmd, kind, d):
         self.modem.send(struct.pack("<HBBBBB", 7 + len(d), 1, 0, cmd >> 8, cmd & 255, kind) + d)
@@ -286,6 +318,162 @@ def test_carrier_code_length():
     for imsi, want in (("310260000000001", "310260"), ("202050000000001", "20205"), ("999990000000001", "99999")):
         b = Bench(imsi=imsi); b.quiet()
         assert text(b.do(6, 0)[1], 0) == want, imsi
+
+# --- calls (the numbers are made up)
+
+def dialled(b, number="6900000001", kind=1, **sos):
+    """A call placed and ringing at the other side."""
+    assert b.order("dial", number=number) == ""
+    cmd, how, d = b.asked(0x0201)
+    assert how == EXEC and len(d) == 92
+    b.out(0x0205, NOTI, bytes([0, kind, 1, 1, 0, 0]))
+    b.listing((1, 1, 4, number, kind << 8))
+    b.until("ringing-out")
+    return d
+
+def on_network():
+    b = Bench()
+    b.online()
+    return b
+
+def test_call_out():
+    b = on_network()
+    d = dialled(b, "+306900000001")
+    assert d[:5] == bytes([0, 1, 0, 13, 0x11]) and d[5:18] == b"+306900000001" and not any(d[18:])
+    # the modem's own voice link, then where the voice goes, its volume, microphone on
+    b.out(0x0909, NOTI, b"\1")
+    got = [b.asked(0x0903, 0x0901, 0x0902) for _ in range(3)]
+    assert [g[2] for g in got] == [b"\0\0", b"\0\4", b"\0"], got
+    b.out(0x0205, NOTI, bytes([0, 1, 1, 3, 0, 0]))
+    b.listing((1, 1, 1, "306900000001", 0x100))
+    assert b.until("active")[0]["number"] == "306900000001"
+    assert b.order("tone", tone="5") == "" and b.asked(0x0207)[2][:3] == b"\1\0015"
+    assert b.order("sound", path="speaker", muted=True) == ""
+    got = [b.asked(0x0903, 0x0901, 0x0902)[2] for _ in range(3)]
+    assert got == [b"\2\0", b"\1\4", b"\1"], got
+    assert b.order("hangup") == "" and b.asked(0x0203)[1] == EXEC
+    b.out(0x0205, NOTI, bytes([0, 1, 1, 4, 0, 5]))
+    b.listing()
+    assert b.asked(0x0909)[1:] == (EXEC, b"\0")
+    b.until()
+    assert b.calls["path"] == "earpiece" and not b.calls["muted"]
+
+def test_call_in():
+    b = on_network()
+    b.out(0x0202, NOTI, b"\0\1\1")
+    b.listing((1, 2, 5, "2100000001", 0x100))
+    c = b.until("ringing-in")[0]
+    assert c["incoming"] and c["number"] == "2100000001" and not c["sos"]
+    assert b.order("answer") == "" and b.asked(0x0204)[1] == EXEC
+    b.listing((1, 2, 1, "2100000001", 0x100))
+    b.until("active")
+    # a second one: taking it holds the first
+    b.out(0x0209, NOTI, b"\0\1\2")
+    b.listing((1, 2, 1, "2100000001", 0x100), (2, 2, 6, "2100000002", 0x100))
+    b.until("active", "waiting")
+    assert b.order("answer") == "" and b.asked(0x0c07)[1:] == (SET, b"\4\xff" + bytes(83))
+
+def test_call_in_hidden_number_declined():
+    b = on_network()
+    b.out(0x0202, NOTI, b"\0\1\1")
+    b.listing((1, 2, 5, "", 0x100))
+    assert b.until("ringing-in")[0]["number"] == ""
+    assert b.order("hangup") == "" and b.asked(0x0203)
+
+def test_call_refused():
+    b = on_network()
+    assert b.order("dial", number="6900000001") == ""
+    b.asked(0x0201)
+    b.result(0x0201, EXEC, 0x8001)
+    while not b.calls["failed"]:
+        b.hear()
+    assert b.calls["failed"] == "refused" and not b.calls["calls"]
+
+def test_call_hung_up_at_once():
+    b = on_network()
+    assert b.order("dial", number="6900000001") == ""
+    b.asked(0x0201)
+    assert b.order("hangup") == "" and b.asked(0x0203)
+    # the modem had not begun with it yet
+    b.out(0x0205, NOTI, bytes([0, 1, 1, 1, 0, 0]))
+    b.listing((1, 1, 3, "6900000001", 0x100))
+    assert b.asked(0x0203)
+
+def test_call_nonsense():
+    b = on_network()
+    for n, why in (("", "bad"), ("+", "bad"), ("1" * 83, "bad"), ("12+3", "bad"), ("*100#", "codes")):
+        assert b.order("dial", number=n) == why, n
+    b.shell.send(b"[1]\nnonsense\n{}\n")
+    assert [b.hear()["error"] for _ in range(3)] == ["bad"] * 3
+    for o in ("answer", "hangup", "hold"):
+        assert b.order(o) == "no-call"
+    b.quiet(0x0201, 0x0203, 0x0204, 0x0c07)
+
+def test_call_without_a_network():
+    b = Bench()
+    assert b.order("dial", number="6900000001") == "no-network"
+    b.quiet(0x0201)
+
+def test_emergency_on_the_network():
+    b = on_network()
+    d = dialled(b, "112", 7)
+    assert d[:5] == bytes([0, 7, 0, 3, 0x21]) and d[5:8] == b"112" and d[91] == 0
+    assert b.calls["calls"][0]["sos"]
+
+def test_national_number_on_the_network():
+    d = dialled(on_network(), "166")
+    assert d[:2] == b"\0\1" and d[91] == 0
+
+def test_emergency_with_a_locked_sim_and_the_radio_off():
+    b = Bench(sim=b"\3\1")
+    assert b.order("dial", number="166") == ""
+    assert b.asked(0x0107)[2] == b"\2\2"
+    b.quiet(0x0201)
+    b.out(0x0107, NOTI, b"\2\2")
+    b.quiet(0x0201)
+    # some network lets it camp for emergencies only
+    b.out(0x0805, NOTI, bytes([3, 2, 4]) + bytes(8))
+    d = b.asked(0x0201)[2]
+    assert d[:2] == b"\0\7" and d[5:8] == b"166" and d[91] == 2
+    # airplane mode, or ModemManager stopping it, waits until it is over
+    b.ask(3, 1, struct.pack("<I", 0))
+    b.quiet(0x0107)
+
+def test_emergency_is_tried_again():
+    b = on_network()
+    assert b.order("dial", number="112") == ""
+    for _ in range(3):
+        b.asked(0x0201, wait=5)
+        b.result(0x0201, EXEC, 0x8001)
+    while not b.calls["failed"]:
+        b.hear()
+    b.quiet(0x0201, wait=2.5)
+
+def test_emergency_that_rang_is_not_repeated():
+    b = on_network()
+    dialled(b, "112", 7)
+    b.out(0x0205, NOTI, bytes([0, 7, 1, 4, 0, 5]))
+    b.listing()
+    b.until()
+    b.quiet(0x0201, wait=2.5)
+
+def test_emergency_goes_before_another_call():
+    b = on_network()
+    dialled(b)
+    assert b.order("dial", number="6900000002") == "busy"
+    assert b.order("dial", number="112") == ""
+    assert b.asked(0x0203)
+    b.listing()
+    assert b.asked(0x0201)[2][5:8] == b"112"
+
+def test_shell_that_leaves_and_comes_back():
+    b = on_network()
+    dialled(b)
+    b.shell.close()
+    again = socket.socket(socket.AF_UNIX)
+    again.connect(b.m.STATE + "/calls")
+    b.shell, b.lines = again, b""
+    assert b.hear()["calls"][0]["state"] == "ringing-out"
 
 # --- SMS (the numbers are made up)
 

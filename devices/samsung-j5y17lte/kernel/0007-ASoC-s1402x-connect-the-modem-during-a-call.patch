@@ -1,0 +1,190 @@
+From: Ellosan <Ellosan@users.noreply.github.com>
+Subject: [PATCH] ASoC: s1402x: connect the modem to the codec during a call
+
+The settings are those of the "route-cp" of this phone's mixer_paths.xml and
+of audmixer_init_mixer() in Samsung's exynos-audmixer-v2.c.
+
+---
+--- a/sound/soc/samsung/s1402x.c
++++ b/sound/soc/samsung/s1402x.c
+@@ -11,8 +11,10 @@
+  * port, so a sound card must place this device as an extra codec on
+  * the same DAI link as the real codec.
+  *
+- * Only the AP (IN1) path is implemented: CP and BT interfaces are not
+- * usable without the Samsung modem/BT stack.  The block is configured
++ * The AP (IN1) path is a DAI.  The modem's (IN2, "CP") is a link inside the
++ * SoC whose clocks the modem makes: "Voice Call Switch" connects it to the
++ * codec, both ways, while the sound card keeps the codec running with a
++ * stream of its own.  BT (IN3) is not implemented.  The block is configured
+  * once with a static register sequence (mirroring the downstream
+  * audmixer_init_mixer()), plus a small amount of per-stream state:
+  * data length, 48k/192k system clock and the data-path flush.
+@@ -46,12 +48,14 @@
+ #define S1402X_01_IN1_CTL1		0x04
+ #define S1402X_02_IN1_CTL2		0x08
+ #define S1402X_03_IN1_CTL3		0x0c
++#define S1402X_05_IN2_CTL2		0x14
+ #define S1402X_07_IN3_CTL1		0x1c
+ #define S1402X_08_IN3_CTL2		0x20
+ #define S1402X_09_IN3_CTL3		0x24
+ #define S1402X_0A_HQ_CTL		0x28
+ #define S1402X_0B_SLOT_L		0x2c
+ #define S1402X_0C_SLOT_R		0x30
++#define S1402X_0D_RMIX_CTL		0x34
+ #define S1402X_0E_TSLOT			0x38
+ #define S1402X_0F_DIG_EN		0x3c
+ #define S1402X_10_DMIX1			0x40
+@@ -106,6 +110,7 @@
+ 
+ /* S1402X_0F_DIG_EN */
+ #define DIG_EN_MIX_EN			BIT(3)
++#define DIG_EN_SRC2_EN			BIT(1)
+ 
+ /* S1402X_10_DMIX1 */
+ #define DMIX1_MIX_EN2			BIT(7)
+@@ -115,9 +120,11 @@
+ #define DMIX1_MIX_LVL1_SHIFT		0
+ #define DMIX1_MIX_LVL1_MASK		0x7
+ 
+-/* S1402X_16_DOUTMX1: what the AP port transmits to the CPU */
++/* S1402X_16_DOUTMX1: what the AP port (SEL1) and the modem's (SEL2) transmit */
+ #define DOUTMX1_SEL_DMIX_OUT		0
+ #define DOUTMX1_SEL_AIF4IN		1
++#define DOUTMX1_SEL_RMIX_OUT		2
++#define DOUTMX1_SEL2_SHIFT		3
+ 
+ /* S1402X_18_INAMP_CTL (return path codec -> mixer, 64fs 24bit) */
+ #define INAMP_CTL_LRCLK_POL_SHIFT	7
+@@ -144,6 +151,7 @@
+ 	struct regmap *regmap;
+ 	struct clk *clk_dout;
+ 	struct clk *clk_aclk;
++	bool call;
+ };
+ 
+ /* Toggle the data-path reset; call after any configuration change */
+@@ -166,6 +174,33 @@
+ }
+ 
+ /*
++ * The modem's voice through the second mixing channel to the codec, and the
++ * microphone to the modem: Samsung's "route-cp".  Meanwhile the AP does not
++ * record the microphone.  Without a call only the AP is connected; its
++ * capture then takes what comes back from the codec, as the reset value is
++ * the mixer's own output, i.e. the playback stream.
++ */
++static void s1402x_route(struct s1402x_priv *priv)
++{
++	regmap_write(priv->regmap, S1402X_0D_RMIX_CTL, 0);
++	regmap_write(priv->regmap, S1402X_0F_DIG_EN,
++		     DIG_EN_MIX_EN | (priv->call ? DIG_EN_SRC2_EN : 0));
++
++	/*
++	 * MIX_EN in DIG_EN only gates the mixer block as a whole; without
++	 * MIX_EN1 the AMP port carries no AP stream.  Both levels stay at 0,
++	 * as used downstream.
++	 */
++	regmap_write(priv->regmap, S1402X_10_DMIX1,
++		     DMIX1_MIX_EN1 | (priv->call ? DMIX1_MIX_EN2 : 0));
++
++	regmap_write(priv->regmap, S1402X_16_DOUTMX1, priv->call ?
++		     DOUTMX1_SEL_RMIX_OUT |
++		     (DOUTMX1_SEL_AIF4IN << DOUTMX1_SEL2_SHIFT) :
++		     DOUTMX1_SEL_AIF4IN);
++}
++
++/*
+  * Static configuration, mirroring the downstream audmixer_init_mixer():
+  * every interface in I2S slave mode, 32fs, 16 bit; AMP return path at
+  * 64fs 24 bit; two slots; digital mixer enabled; MCKO enabled.
+@@ -179,6 +214,8 @@
+ 
+ 	regmap_write(priv->regmap, S1402X_02_IN1_CTL2, inctl2);
+ 
++	regmap_write(priv->regmap, S1402X_05_IN2_CTL2, inctl2);
++
+ 	regmap_write(priv->regmap, S1402X_07_IN3_CTL1,
+ 		     (MIXER_SLAVE << INCTL1_MASTER_SHIFT) |
+ 		     (MPCM_SLOT_32BCK << INCTL1_MPCM_SLOT_SHIFT) |
+@@ -207,24 +244,8 @@
+ 		     (I2S_XFS_32FS << OUTAMP_CTL_I2S_XFS_SHIFT));
+ 
+ 	regmap_write(priv->regmap, S1402X_0A_HQ_CTL, HQ_CTL_MCKO_EN);
+-	regmap_write(priv->regmap, S1402X_0F_DIG_EN, DIG_EN_MIX_EN);
+-
+-	/*
+-	 * Enable mixing channel 1, which carries the AP stream.  MIX_EN
+-	 * in DIG_EN only gates the mixer block as a whole; without this
+-	 * bit the AMP port carries silence.  The mixing level is left at
+-	 * 0, as used downstream when a single channel is active.
+-	 */
+-	regmap_write(priv->regmap, S1402X_10_DMIX1, DMIX1_MIX_EN1);
+-
+-	/*
+-	 * Capture: send the AP the data coming back from the codec.  The
+-	 * reset value is the output of the mixer itself, i.e. the playback
+-	 * stream, which is silence whenever nothing plays; the vendor
+-	 * selects AIF4IN for every AP route.
+-	 */
+-	regmap_write(priv->regmap, S1402X_16_DOUTMX1, DOUTMX1_SEL_AIF4IN);
+ 
++	s1402x_route(priv);
+ 	s1402x_reset_data(priv);
+ }
+ 
+@@ -371,8 +392,54 @@
+ 	{ "AP0 Capture", NULL, "DMIX" },
+ };
+ 
++static int s1402x_call_get(struct snd_kcontrol *kcontrol,
++			   struct snd_ctl_elem_value *ucontrol)
++{
++	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
++	struct s1402x_priv *priv = snd_soc_component_get_drvdata(component);
++
++	ucontrol->value.integer.value[0] = priv->call;
++
++	return 0;
++}
++
++/* The mixer stays awake, and so configured, for as long as the call lasts */
++static int s1402x_call_put(struct snd_kcontrol *kcontrol,
++			   struct snd_ctl_elem_value *ucontrol)
++{
++	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
++	struct s1402x_priv *priv = snd_soc_component_get_drvdata(component);
++	bool call = ucontrol->value.integer.value[0];
++	int ret;
++
++	if (call == priv->call)
++		return 0;
++
++	if (call) {
++		ret = pm_runtime_resume_and_get(priv->dev);
++		if (ret < 0)
++			return ret;
++	}
++
++	priv->call = call;
++	s1402x_route(priv);
++	s1402x_reset_data(priv);
++
++	if (!call)
++		pm_runtime_put(priv->dev);
++
++	return 1;
++}
++
++static const struct snd_kcontrol_new s1402x_controls[] = {
++	SOC_SINGLE_BOOL_EXT("Voice Call Switch", 0, s1402x_call_get,
++			    s1402x_call_put),
++};
++
+ static const struct snd_soc_component_driver s1402x_component = {
+ 	.name			= "s1402x",
++	.controls		= s1402x_controls,
++	.num_controls		= ARRAY_SIZE(s1402x_controls),
+ 	.dapm_widgets		= s1402x_dapm_widgets,
+ 	.num_dapm_widgets	= ARRAY_SIZE(s1402x_dapm_widgets),
+ 	.dapm_routes		= s1402x_dapm_routes,

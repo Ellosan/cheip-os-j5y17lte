@@ -8,8 +8,12 @@
 ModemManager talks MBIM to the driver's port, this program translates it into
 the messages the modem knows. The modem's settings are a copy, made once from
 the phone's own EFS partition, which is only read.
+
+MBIM has no voice calls: the shell asks for them on a socket of its own, a line
+of JSON each way ({"do": "dial", "number": "112"}; every change of the calls is
+told to all who listen).
 """
-import argparse, collections, errno, json, os, select, signal, struct, subprocess, sys, time, uuid
+import argparse, collections, errno, grp, json, os, select, signal, socket, struct, subprocess, sys, time, uuid
 import xml.etree.ElementTree as xml
 
 RADIO = "/dev/disk/by-partlabel/RADIO"
@@ -30,6 +34,25 @@ RUN = "/run/j5-modem"
 RESERVED = "/proc/device-tree/reserved-memory/modem@b0000000"
 SHARE = "/sys/module/i2c_exynos5/parameters/modem_shares_bus"
 FWPATH = "/sys/module/firmware_class/parameters/path"
+
+CALLS = "/run/j5-calls"
+MOST_CLIENTS = 4
+PLACE_TIME = 30
+SOS_SEARCH = 25
+SOS_TRIES = 3
+SOS_REACHABLE = 300
+LIST_EVERY = 2
+# Emergency numbers: these two in every country of the GSM world. Greece's own
+# are asked for by number while the network serves this SIM; without one only
+# an emergency call gets through, which says the service wanted (3GPP 24.008).
+SOS = {"112": 0, "911": 0}
+SOS_WITHOUT_NETWORK = {"100": 1, "166": 2, "199": 4, "108": 8, "000": 0, "08": 0,
+                       "110": 0, "118": 0, "119": 0, "999": 0}
+NORMAL_CALL, SOS_CALL = 0x0100, 0x0700
+LINE = {1: "active", 2: "held", 3: "dialing", 4: "ringing-out", 5: "ringing-in", 6: "waiting"}
+# How the modem calls where the voice goes, and whose volume that is
+PATHS = {"earpiece": (0, 0), "headset": (1, 2), "speaker": (2, 1), "headphones": (5, 2)}
+DROP_WAITING, END_AND_RESUME, SWAP = 1, 2, 4
 
 PROVIDERS = "/usr/share/mobile-broadband-provider-info/serviceproviders.xml"
 
@@ -128,8 +151,365 @@ def bcd(b):
     s = "".join("%x%x" % (c & 15, c >> 4) for c in b)
     return s.split("f")[0]
 
+class Voice:
+    """Phone calls. The messages are those of this phone's own libsec-ril.so."""
+    def __init__(self, modem, door=None):
+        self.modem, self.door = modem, door
+        self.clients = {}
+        self.lines = []
+        self.placing, self.place_end = None, 0
+        self.sos, self.sos_end, self.reachable_end = None, 0, 0
+        self.list_next = self.cancelled = 0
+        self.failed = ""
+        self.path, self.level, self.muted = "earpiece", 4, False
+        self.clock = self.sound = False
+        self.told = None
+
+    # --- what the shell asks
+
+    def order(self, o):
+        """Does it, and says what is wrong if it cannot."""
+        what, m = o.get("do"), self.modem
+        if what == "dial":
+            return self.dial(str(o.get("number", "")))
+        if what == "hangup":
+            return self.hangup()
+        if what == "answer":
+            if any(l["state"] == "waiting" for l in self.lines):
+                self.manage(SWAP)
+            elif any(l["state"] == "ringing-in" for l in self.lines):
+                m.ask(0x0204, EXEC)
+            else:
+                return "no-call"
+        elif what == "hold":
+            if not self.lines:
+                return "no-call"
+            self.manage(SWAP)
+        elif what == "tone":
+            tone = str(o.get("tone", ""))
+            if len(tone) != 1 or tone not in "0123456789*#":
+                return "bad"
+            if not any(l["state"] == "active" for l in self.lines):
+                return "no-call"
+            m.ask(0x0207, EXEC, struct.pack("<BB82s", 1, 1, tone.encode()))
+        elif what == "sound":
+            if o.get("path", self.path) not in PATHS:
+                return "bad"
+            self.path = o.get("path", self.path)
+            self.level = max(0, min(5, int(o.get("volume", self.level))))
+            self.muted = bool(o.get("muted", self.muted))
+            if self.sound:
+                self.set_sound()
+        elif what != "state":
+            return "bad"
+        return ""
+
+    def dial(self, asked):
+        m = self.modem
+        number = "".join(c for c in asked if c.isdigit() and c.isascii() or c in "+*#")
+        if not number.strip("+") or len(number) > 82 or "+" in number[1:]:
+            return "bad"
+        category = SOS.get(number)
+        if category is None and not m.registered():
+            category = SOS_WITHOUT_NETWORK.get(number)
+        if category is None and ("*" in number or "#" in number):
+            return "codes"
+        if not m.up:
+            return "no-modem"
+        if self.placing or self.sos or any(l["state"] != "held" for l in self.lines):
+            if category is None:
+                return "busy"
+            # an emergency goes before any other call
+            if self.placing and self.placing["sos"] or self.sos:
+                return "busy"
+            m.ask(0x0203, EXEC)
+        if category is None:
+            if not m.registered():
+                return "no-network"
+            self.place(number, None)
+            return ""
+        now = time.monotonic()
+        self.sos = {"number": number, "category": category, "left": SOS_TRIES,
+                    "until": now + 2 * SOS_SEARCH}
+        self.sos_end, self.failed = now + SOS_SEARCH, ""
+        say("emergency call")
+        if not m.radio:
+            m.set_radio(True)
+        self.look() if self.lines else self.sos_ready()
+        return ""
+
+    def sos_ready(self):
+        """An emergency call goes out as soon as there is any cell to camp on,
+        and after a while in any case: the modem may still find one."""
+        if self.sos and not self.placing and not self.lines and self.modem.radio and \
+                (self.modem.reg in (2, 4, 6) or time.monotonic() >= self.sos_end):
+            self.sos["left"] -= 1
+            self.place(self.sos["number"], self.sos["category"])
+
+    def place(self, number, category):
+        kind = NORMAL_CALL if category is None else SOS_CALL
+        self.failed = ""
+        self.cancelled = 0
+        self.placing = {"id": 0, "number": number, "incoming": False, "state": "dialing",
+                        "sos": category is not None, "seen": False}
+        self.place_end = time.monotonic() + PLACE_TIME
+        self.modem.ask(0x0201, EXEC, struct.pack(
+            "<HBBB86sB", kind, 0, len(number), 0x11 if number[0] == "+" else 0x21,
+            number.encode("ascii"), category or 0))
+        self.list_next = time.monotonic() + LIST_EVERY
+
+    def hangup(self):
+        waiting = [l for l in self.lines if l["state"] == "waiting"]
+        if not (self.lines or self.placing or self.sos):
+            return "no-call"
+        self.sos = None
+        if not (self.lines or self.placing):
+            return ""
+        if waiting:
+            self.manage(DROP_WAITING)
+        elif any(l["state"] == "held" for l in self.lines) and len(self.lines) > 1:
+            self.manage(END_AND_RESUME)
+        else:
+            self.modem.ask(0x0203, EXEC)
+            if self.placing and not self.placing["seen"]:
+                self.placing, self.cancelled = None, time.monotonic() + PLACE_TIME
+        return ""
+
+    def manage(self, how):
+        self.modem.ask(0x0c07, SET, struct.pack("<BBB82s", how, 0xff, 0, b""))
+
+    # --- what the modem says
+
+    def hears(self, cmd, kind, d):
+        if cmd in (0x0202, 0x0209) and kind == NOTI:
+            self.look()
+        elif cmd == 0x0205 and len(d) >= 4:
+            if d[3] == 4:
+                cause = d[5] if len(d) > 5 else 0
+                say("call ended, cause %d" % cause)
+                if self.placing and not self.placing["seen"]:
+                    self.not_placed("ended")
+            self.look()
+        elif cmd == 0x0206 and kind == RESP:
+            self.listed(d)
+        elif cmd == 0x0909 and d:
+            # odd: the voice link runs. The rest is about its sample rate
+            self.clock = bool(d[0] & 1)
+            say("voice link", "on" if self.clock else "off")
+            self.sound_check()
+
+    def refused(self, index, code):
+        if index == 1 and self.placing and not self.placing["seen"]:
+            self.not_placed("refused")
+        elif index == 6:
+            # a modem without calls may say so this way
+            self.listed(b"\0")
+
+    def look(self):
+        self.modem.ask(0x0206, GET)
+        self.list_next = time.monotonic() + LIST_EVERY
+
+    def listed(self, d):
+        lines, at = [], 1
+        for _ in range(d[0] if d else 0):
+            if at + 8 > len(d):
+                break
+            kind, ident, way, state, _, n, how = struct.unpack_from("<HBBBBBB", d, at)
+            number = d[at + 8:at + 8 + n].split(b"\0")[0].decode("ascii", "replace")
+            at += 8 + n
+            if how & 0x70 == 0x10 and number and number[0] != "+":
+                number = "+" + number
+            if state in LINE:
+                lines.append({"id": ident, "number": number, "incoming": way != 1,
+                              "state": LINE[state], "sos": kind & 0x0f00 == 0x0700})
+        mine = next((l for l in lines if not l["incoming"] and l["state"] != "held"), None)
+        if mine and not self.placing and time.monotonic() < self.cancelled:
+            # hung up before the modem had begun with it
+            self.cancelled = 0
+            self.modem.ask(0x0203, EXEC)
+        if self.placing:
+            if mine:
+                self.placing["seen"] = True
+                mine["number"] = mine["number"] or self.placing["number"]
+                mine["sos"] |= self.placing["sos"]
+                if self.placing["state"] != mine["state"]:
+                    self.placing["state"] = mine["state"]
+                if mine["state"] in ("active", "ringing-out"):
+                    # somebody's phone rings: never dialled a second time
+                    self.sos, self.placing = None, None
+            elif self.placing["seen"]:
+                self.not_placed("ended")
+        for l in lines:
+            old = next((o for o in self.lines if o["id"] == l["id"]), None)
+            if old:
+                l["sos"] |= old["sos"]
+                l["number"] = l["number"] or old["number"]
+        if any(l["sos"] for l in self.lines + lines):
+            self.reachable_end = time.monotonic() + SOS_REACHABLE
+        self.lines = lines
+        self.sos_ready()
+        self.sound_check()
+
+    def not_placed(self, why):
+        was, self.placing = self.placing, None
+        if was["sos"] and self.sos and self.sos["left"] > 0:
+            say("emergency call: trying again")
+            self.sos_end = time.monotonic() + 2
+            self.modem.set_radio(True)
+            return
+        self.sos, self.failed = None, why
+        say("call not placed:", why)
+        self.sound_check()
+
+    # --- sound
+
+    def sound_check(self):
+        wanted = any(l["state"] in ("active", "held", "ringing-out", "dialing")
+                     for l in self.lines)
+        if wanted and not self.sound and (self.clock or any(
+                l["state"] in ("active", "ringing-out") for l in self.lines)):
+            self.sound = True
+            self.set_sound()
+        elif self.sound and not self.lines and not self.placing:
+            self.sound = self.clock = self.muted = False
+            self.path = "earpiece"
+            self.modem.ask(0x0909, EXEC, b"\0")
+
+    def set_sound(self):
+        path, whose = PATHS[self.path]
+        self.modem.ask(0x0903, SET, bytes([path, 0]))
+        self.modem.ask(0x0901, SET, bytes([whose, self.level]))
+        self.modem.ask(0x0902, SET, bytes([int(self.muted)]))
+
+    # --- time
+
+    def busy(self):
+        return bool(self.lines or self.placing or self.sos)
+
+    def next_end(self):
+        ends = []
+        if self.lines or self.placing:
+            ends.append(self.list_next)
+        if self.placing and not self.placing["seen"]:
+            ends.append(self.place_end)
+        if self.sos and not self.placing:
+            ends.append(self.sos_end)
+        if self.reachable_end:
+            ends.append(self.reachable_end)
+        return min(ends) if ends else 0
+
+    def late(self, now):
+        if self.placing and not self.placing["seen"] and now >= self.place_end:
+            self.not_placed("no-answer")
+        if (self.lines or self.placing) and now >= self.list_next:
+            self.look()
+        if self.sos and not self.placing and now >= self.sos_end:
+            self.sos_ready()
+            if not self.placing:
+                self.sos_end = now + 1
+                if now >= self.sos["until"]:
+                    self.sos, self.failed = None, "no-network"
+        if self.reachable_end and now >= self.reachable_end and not self.busy():
+            # the emergency service could call back until now
+            self.reachable_end = 0
+            if self.modem.radio and not self.modem.want_radio:
+                self.modem.set_radio(False)
+        self.tell()
+
+    # --- the socket
+
+    def state(self):
+        lines = self.lines
+        if not lines and (self.placing or self.sos):
+            lines = [self.placing or {"id": 0, "number": self.sos["number"],
+                                      "incoming": False, "state": "dialing", "sos": True}]
+        m = self.modem
+        return {"calls": [{k: l[k] for k in ("id", "number", "incoming", "state", "sos")}
+                          for l in lines],
+                "failed": self.failed, "sound": self.sound, "path": self.path,
+                "muted": self.muted, "volume": self.level, "modem": m.up,
+                "network": m.registered(), "sos_network": m.reg in (2, 4, 6)}
+
+    def tell(self, only=None, error=None):
+        state = self.state()
+        if only is None and state == self.told:
+            return
+        if error is not None:
+            state = dict(state, error=error)
+        else:
+            self.told = state
+        line = json.dumps(state).encode() + b"\n"
+        for c in [only] if only else list(self.clients):
+            try:
+                c.send(line)
+            except OSError:
+                self.leaves(c)
+
+    def leaves(self, c):
+        if c in self.clients:
+            del self.clients[c]
+            self.modem.poll.unregister(c)
+            c.close()
+
+    def comes(self):
+        try:
+            c, _ = self.door.accept()
+        except OSError:
+            return
+        if len(self.clients) >= MOST_CLIENTS:
+            c.close()
+            return
+        c.setblocking(False)
+        self.clients[c] = b""
+        self.modem.poll.register(c, select.POLLIN)
+        self.tell(c, "")
+
+    def reads(self, c):
+        try:
+            d = c.recv(4096)
+        except BlockingIOError:
+            return
+        except OSError:
+            d = b""
+        if not d:
+            self.leaves(c)
+            return
+        *lines, rest = (self.clients[c] + d).split(b"\n")
+        self.clients[c] = rest[:4096]
+        for line in lines:
+            try:
+                o = json.loads(line)
+                error = self.order(o)
+            except (ValueError, TypeError, AttributeError):
+                error = "bad"
+            if c in self.clients:
+                self.tell(c, error)
+        self.tell()
+
+def open_door(path):
+    """For the phone's user (group wheel) and root, nobody else."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    door = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_NONBLOCK)
+    mask = os.umask(0o177)
+    try:
+        door.bind(path)
+    finally:
+        os.umask(mask)
+    try:
+        os.chown(path, 0, grp.getgrnam("wheel").gr_gid)
+        os.chmod(path, 0o660)
+    except (KeyError, OSError) as e:
+        say("calls only for root:", e)
+    door.listen(MOST_CLIENTS)
+    return door
+
 class Translator:
-    def __init__(self, ipc, rfs, host):
+    def __init__(self, ipc, rfs, host, door=None):
+        self.voice, self.poll = Voice(self, door), select.poll()
+        self.want_radio = False
         self.ipc, self.rfs, self.host = ipc, rfs, host
         self.seq, self.part, self.host_part = 0, b"", b""
         self.opened = False
@@ -226,6 +606,7 @@ class Translator:
                 if not self.registered():
                     self.ended()
                 self.tell(REGISTER, PACKET)
+                self.voice.sos_ready()
         elif cmd == 0x0803 and len(d) >= 8:
             new = d[3:8].decode("ascii", "replace") + chr(d[8]) if len(d) > 8 else ""
             new = new.rstrip("#\0")
@@ -266,8 +647,12 @@ class Translator:
             if error:
                 say("message not sent: %#x" % error)
             self.sms_sent(FAILURE if error else OK, ident)
+        elif group == 2 or cmd == 0x0909:
+            self.voice.hears(cmd, kind, d)
         elif cmd == 0x8001 and len(d) >= 5:
             code = struct.unpack_from("<H", d, 3)[0]
+            if d[0] == 2 and code != 0x8000:
+                self.voice.refused(d[1], code)
             if d[0] == 5 and d[1] == 1 and self.pin_tid is not None:
                 if code == 0x8000:
                     self.sim, self.lock = 0, 0
@@ -589,7 +974,9 @@ class Translator:
         elif cid == RADIO_STATE:
             on = struct.unpack_from("<I", d)[0] == 1
             self.want_radio = on
-            self.set_radio(on)
+            # not off in an emergency call, nor while they may call back
+            if on or not (self.voice.sos or self.voice.reachable_end):
+                self.set_radio(on)
             self.answer(tid, cid, OK, Info().u32(1, int(on)).done())
         elif cid == SUBSCRIBE:
             self.answer(tid, cid, OK, d)
@@ -638,19 +1025,21 @@ class Translator:
                                           PAP if user else 0, 0, 0))
 
     def run(self, steady=lambda: None):
-        self.want_radio = False
         limit, is_steady = time.monotonic() + ANSWER_TIME, False
         was_up = False
-        p = select.poll()
+        p, voice = self.poll, self.voice
         for fd in (self.ipc, self.rfs, self.host):
             p.register(fd, select.POLLIN)
+        if voice.door:
+            p.register(voice.door, select.POLLIN)
         while True:
             wait = None
             if not is_steady:
                 wait = max(0, limit - time.monotonic()) * 1000
             now = time.monotonic()
             self.late(now)
-            for end in (self.pin_end if self.pin_tid is not None else 0, self.sms_end,
+            voice.late(now)
+            for end in (voice.next_end(), self.pin_end if self.pin_tid is not None else 0, self.sms_end,
                         self.call_end if self.waiting else 0):
                 if end:
                     left = max(0, end - now) * 1000 + 1
@@ -663,7 +1052,14 @@ class Translator:
                 is_steady = True
                 steady()
             for fd, ev in events:
-                if ev & select.POLLIN:
+                caller = next((c for c in voice.clients if c.fileno() == fd), None)
+                if caller:
+                    voice.reads(caller)
+                elif voice.door and fd == voice.door.fileno():
+                    voice.comes()
+                elif fd not in (self.ipc, self.rfs, self.host):
+                    continue
+                elif ev & select.POLLIN:
                     try:
                         m = os.read(fd, 65536)
                     except BlockingIOError:
@@ -835,7 +1231,7 @@ if __name__ == "__main__":
         start()
         ports = [os.open("/dev/" + n, os.O_RDWR | os.O_NONBLOCK)
                  for n in ("modem_ipc", "modem_rfs", "modem_mbim")]
-        code = Translator(*ports).run(finished)
+        code = Translator(*ports, open_door(CALLS)).run(finished)
     finally:
         finished()
     sys.exit(code)
