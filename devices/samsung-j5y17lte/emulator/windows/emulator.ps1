@@ -177,6 +177,11 @@ if ($SelfTest) {
         }
         Send-Keys @('f3')
     } finally { if (Test-PhoneOn) { $script:Phone.Kill(); $script:Phone.WaitForExit() } }
+    $said = Get-Ending
+    if ($said -match 'j5: ') { throw $said }
+    # SHRP's first screen, not an empty or a text one (3 kB)
+    $size = (Get-Item (Join-Path $Out 'windows-12.png')).Length
+    if ($size -lt 15000) { throw "SHRP did not come up: the picture has only $size bytes" }
     # The window itself, as it opens for the user
     Start-Phone 'recovery'
     try {

@@ -174,3 +174,14 @@
      if (scon->opengl) {
          const char *driver = "opengl";
  
+--- a/qemu-io-cmds.c
++++ b/qemu-io-cmds.c
+@@ -390,7 +390,7 @@
+ {
+     size_t alloc_len = len + (qemuio_misalign ? MISALIGN_OFFSET : 0);
+     char *alloc_buf, *buf, *end;
+-    FILE *f = fopen(file_name, "r");
++    FILE *f = fopen(file_name, "rb");
+     int pattern_len;
+ 
+     if (!f) {
