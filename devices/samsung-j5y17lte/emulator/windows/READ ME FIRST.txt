@@ -20,6 +20,14 @@ REHEARSE THE INSTALLATION
   4. Let it finish. Do not close anything: it is much slower than the phone.
   5. Back to the home screen > Reboot > System.
 
+  6. Cheip OS starts. The first start takes several minutes here.
+
+THE SCREEN WENT BLACK?
+  That is the screen turning itself off, as on the phone. Press the Power
+  button in the control window (or F1). In SHRP, tap the padlock after that.
+  "Failed to mount /data, /cache, /efs" in SHRP is normal here: the new phone
+  has nothing on those partitions.
+
 Files you put in the "microSD" folder are on the phone's microSD card the
 next time you turn it on.
 
@@ -34,14 +42,15 @@ IF SOMETHING GOES WRONG
 
 WHAT IS LIKE THE REAL PHONE
   The same boot images, start-up checks, partitions names, Linux kernel,
-  drivers for storage, microSD, touch, buttons and power chip, Cheip OS
-  itself, and SHRP's own programs and screens.
+  drivers for storage, microSD, touch, buttons, power chip, clock, battery
+  gauge, display and brightness (steps 6 to 12), Cheip OS itself, and SHRP's
+  own programs and screens. The battery always shows 78 %.
 
 WHAT IS NOT
   - SHRP runs on Cheip OS's Linux 7.3 kernel here. On the phone it brings its
     own Samsung 3.18 kernel. Use the normal SHRP file for the real phone,
     never "shrp-emulator.img".
-  - The screen panel, brightness, battery and charging, cameras, sound, Wi-Fi,
-    Bluetooth, NFC, vibration, SIM cards, calls, SMS and 4G do not exist here.
+  - Charging, cameras, sound, Wi-Fi, Bluetooth, NFC, vibration, motion
+    sensors, the graphics chip, SIM cards, calls, SMS and 4G do not exist here.
     Only the real phone can show whether those work.
   - Speed. The real phone is much faster.
