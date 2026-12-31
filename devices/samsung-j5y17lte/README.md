@@ -3,12 +3,15 @@
 Exynos 7870, 2 GB RAM, 16 GB eMMC, 720x1280 AMOLED. Samsung's bootloader
 (S-Boot) starts the images directly; they are installed from TWRP.
 
-**State: builds, never started on a phone.** Everything below comes from
-Samsung's published kernel source and the running stock system, not from tests.
+**State: runs on an SM-J530F from a microSD card**, with step 12: screen, touch,
+Wi-Fi, the interface on the GPU, and the SIM registered on Vodafone GR's 4G.
+What the table below adds was written from Samsung's published kernel source and
+the running stock system; what has not been tried on the phone yet is listed
+under "Not tried yet".
 
 ## Test order
 
-The kernel is built once, with twelve device trees. Each adds one part to the one
+The kernel is built once, with thirteen device trees. Each adds one part to the one
 before, so a boot that fails points at one change:
 
 | Step | Boot image | Adds | Check |
@@ -25,6 +28,7 @@ before, so a boot that fails points at one change:
 | 10 | `10-sound` | earpiece, headphones, microphones | `speaker-test -c2 -t sine -l1`, `arecord -d 5 -f S16_LE -r 48000 -c 2 t.wav`; `i2cdetect` on bus 13860000 shows the speaker's amplifier |
 | 11 | `11-speaker` | loudspeaker (NXP TFA989x), start at low volume | `speaker-test -c2 -t sine -l1` |
 | 12 | `12-modem` | the modem: SIM PIN, mobile data on LTE (IPv4 and IPv6), SMS and calls, first SIM only | `rc-service j5-modemd status`, `mmcli -m any` |
+| 13 | `13-speed` | CPU up to 1586 MHz and GPU up to 1001 MHz (before: 902 and 343 MHz, fixed), slower when idle or warm | `cat /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq`, `cat /sys/class/devfreq/*gpu/cur_freq` |
 
 1. Back up Boot, System, EFS and Data in TWRP, to the SD card or a PC.
 2. Install `j5-console-recovery.zip` from TWRP. It replaces the Android
@@ -74,10 +78,13 @@ it, both ways, with sound. Do not test by calling 112.
 - **Bootloader:** Linux 7.3's device tree lacked the `model_info` values that
   S-Boot chooses a device tree by. `check-boot.py` compares them with stock.
 
+## Not tried yet
+
+Step 13, calls, SMS, mobile data, camera, NFC, sound and Bluetooth on the phone.
+Battery life and heat over a day.
+
 ## Not done
 
-- **CPU and GPU speed:** they stay at the bootloader's clocks. The tablet
-  port's voltages belong to another chip.
 - **Loudspeaker protection:** NXP's program limits the speaker by its temperature and
   travel. Without it the volume stops 6 dB below full scale. The amplifier's
   exact model and address are not confirmed.

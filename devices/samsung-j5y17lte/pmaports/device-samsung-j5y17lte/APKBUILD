@@ -3,7 +3,7 @@
 maintainer="Ellosan <Ellosan@users.noreply.github.com>"
 pkgname=device-samsung-j5y17lte
 pkgdesc="Samsung Galaxy J5 (2017) (SM-J530F)"
-pkgver=12
+pkgver=13
 pkgrel=0
 url="https://github.com/Ellosan/cheip-os-j5y17lte"
 license="MIT AND GPL-2.0-only"
@@ -17,6 +17,7 @@ depends="
 	libcamera-gstreamer
 	libcamera-ipa
 	libcamera-tools
+	libmbim-tools
 	linux-postmarketos-exynos7870
 	mkbootimg
 	mobile-broadband-provider-info
@@ -50,7 +51,6 @@ package() {
 
 	# Cheip OS: keep its renderer choice away from the Lumia display code
 	install -Dm644 "$srcdir"/cheip-shell.env "$pkgdir"/var/lib/cheip/shell.env
-	touch "$pkgdir"/var/lib/cheip/gpu-ui-off
 	# updates of this port only: the main project's do not know this phone
 	install -Dm644 "$srcdir"/cheip-update.json "$pkgdir"/usr/share/cheip/update.json
 
@@ -73,7 +73,7 @@ package() {
 
 sha512sums="
 df6409b4aca359d1fa0d779f44f9f339f0a4aa03565a067f03d22ffa998a90d4fddd052b0c59ac68ce3049ff56f409ffcc86d435a024de860a908dc98a4be367  deviceinfo
-64ff386167dbea995fe1e4760a73b432a0b77d4e3a7430ae1c4f9ba4f7192cd7962b73ad9644a58726f46ecf39ea6537f7d9fbedbc8a983110fa5c7334a6f02f  cheip-shell.env
+249e652596662aed74460f9db0e0f6fe875906f3d7a181d6e00d1eba9df4d3341eeeaadc92600399cf0a50d2325c86d337139e2adf2ce9db451beebed3665798  cheip-shell.env
 29e7dbc9ca84a9f3c8142e9200bbb4fb119b894471064a6d0ca816f2e09e2db55b90b414665456ca6df44dfad1a314a20c6489867048dcaf364abb9479de52c6  cheip-update.json
 00aaaa08705f4fe8fdbd595b23007ac7cfe2e8e1d66a4078eb64b8e742ccdfdc2ef17e8a8da41c9dad91c8e148b6ef9f96f7512d629a2bf6c42817f1ebfb1084  j5-offcharge
 b9dc59fb1c564a2534dc6edee433d953301abc1d9fc887ce047f832a6b0f7f949952cebc0521fcab8ef38e1c049bdbcc194a4ab91713325a3fdf2c42bbc6882a  j5-offcharge.initd

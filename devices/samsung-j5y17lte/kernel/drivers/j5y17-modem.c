@@ -695,8 +695,10 @@ static int boot_word(u32 word, u32 answer)
 	err = send(&raw_tx, MSG_RAW, CH_BOOT, &w, sizeof(w));
 	if (err)
 		return err;
-	if (!wait_for_completion_timeout(&answered, 3 * HZ))
+	if (!wait_for_completion_timeout(&answered, 3 * HZ)) {
+		dev_warn(&pdev->dev, "no answer to %#x\n", word);
 		return -ETIMEDOUT;
+	}
 	return boot_answer == answer ? 0 : -EPROTO;
 }
 
@@ -743,8 +745,37 @@ static int start(void)
 	err = boot_word(0x900d, 0xa00d);
 	if (!err)
 		err = boot_word(0x9f00, 0xaf00);
-	if (!err && !wait_for_completion_timeout(&started, 15 * HZ))
+	if (!err && !wait_for_completion_timeout(&started, 15 * HZ)) {
+		dev_warn(&pdev->dev, "loaded, but does not report ready\n");
 		err = -ETIMEDOUT;
+	}
+	return err;
+}
+
+/* One whole start; after an error the modem is off again */
+static int bring_up(void)
+{
+	int i, err;
+
+	running = false;
+	dead = false;
+	reinit_completion(&started);
+	err = load();
+	if (!err)
+		err = wake();
+	if (err)
+		return err;
+	err = request_threaded_irq(irq, NULL, modem_irq, IRQF_ONESHOT | IRQF_NO_SUSPEND,
+				   "j5y17-modem", &pdev->dev);
+	if (!err) {
+		err = start();
+		if (!err)
+			return 0;
+	}
+	power(false);
+	free_irq(irq, &pdev->dev);
+	for (i = 0; i < ARRAY_SIZE(ports); i++)
+		skb_queue_purge(&ports[i].queue);
 	return err;
 }
 
@@ -788,31 +819,28 @@ static int modem_probe(struct platform_device *device)
 	if (irq < 0)
 		goto fail;
 
+	/*
+	 * The first start after the phone was switched on can stay without an
+	 * answer (seen on the SM-J530F), the next one then works: so a failed
+	 * start is followed by the ways to start it once more.
+	 */
 	before = !(call(CALL_CP, CP_READ, 0, 1) & 0xffff);
-	for (way = 0; way < (before ? WAYS : 1); way++) {
-		err = before ? again(way) : 0;
-		if (!err)
-			err = load();
-		if (err)
-			goto fail;
-		err = wake();
-		if (before)
-			dev_info(&pdev->dev, "another start, way %d: %d\n", way, err);
-		if (!err)
+	err = before ? -EAGAIN : bring_up();
+	for (way = 0; err && way < WAYS; way++) {
+		/* no or damaged modem software: another start changes nothing */
+		if (err == -ENOENT || err == -EINVAL || err == -ENOMEM)
 			break;
+		if (!before)
+			dev_warn(&pdev->dev, "start failed: %d\n", err);
+		err = again(way);
+		if (!err)
+			err = bring_up();
+		dev_info(&pdev->dev, "another start, way %d: %d\n", way, err);
+		before = true;
 	}
 	if (err) {
 		dev_err(&pdev->dev, "it does not start, restart the phone\n");
 		goto fail;
-	}
-	err = request_threaded_irq(irq, NULL, modem_irq, IRQF_ONESHOT | IRQF_NO_SUSPEND,
-				   "j5y17-modem", &pdev->dev);
-	if (err)
-		goto fail;
-	err = start();
-	if (err) {
-		dev_err(&pdev->dev, "start failed: %d\n", err);
-		goto off;
 	}
 	err = wwan_register_ops(&pdev->dev, &data_wwan_ops, NULL, 0);
 	if (err)

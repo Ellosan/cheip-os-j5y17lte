@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Galaxy J5 (2017) for Cheip OS. Step 13: CPU and GPU at their full speed,
+ * and slower when idle or warm. Before, they stayed at the bootloader's
+ * 902 and 343 MHz. No overclock: the steps are those Samsung's own table
+ * (ECT, read from this phone's memory at 0x90000000) has switched on.
+ *
+ * Voltages: for every step the highest of all seven tables and sixteen chip
+ * grades in that ECT, so they hold for any grade. The GPU has Samsung's
+ * 20 mV margin on top. BUCK1 is both CPU clusters (cl0_regulator and
+ * cl1_regulator in Samsung's exynos7870.dtsi); the wide maximum lets the
+ * higher request of the two win. BUCK2 is the GPU together with memory and
+ * bus, which stay at the bootloader's clocks: 793.75 mV at least, above the
+ * 775 mV the bootloader leaves there for them.
+ *
+ * The cooling steps in exynos7870.dtsi count on exactly these 13 and 7.
+ */
+
+#include "exynos7870-j5y17lte-12-modem.dts"
+
+/ {
+	cpucl0_opp_table: opp-table-cpucl0 {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-1586000000 {
+			opp-hz = /bits/ 64 <1586000000>;
+			opp-microvolt = <1175000 1175000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-1482000000 {
+			opp-hz = /bits/ 64 <1482000000>;
+			opp-microvolt = <1112500 1112500 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-1352000000 {
+			opp-hz = /bits/ 64 <1352000000>;
+			opp-microvolt = <1050000 1050000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-1248000000 {
+			opp-hz = /bits/ 64 <1248000000>;
+			opp-microvolt = <1000000 1000000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-1144000000 {
+			opp-hz = /bits/ 64 <1144000000>;
+			opp-microvolt = <950000 950000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-1014000000 {
+			opp-hz = /bits/ 64 <1014000000>;
+			opp-microvolt = <900000 900000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-902200000 {
+			opp-hz = /bits/ 64 <902200000>;
+			opp-microvolt = <875000 875000 1300000>;
+			clock-latency-ns = <140000>;
+			opp-suspend;
+		};
+
+		opp-838500000 {
+			opp-hz = /bits/ 64 <838500000>;
+			opp-microvolt = <837500 837500 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-756600000 {
+			opp-hz = /bits/ 64 <756600000>;
+			opp-microvolt = <806250 806250 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-676000000 {
+			opp-hz = /bits/ 64 <676000000>;
+			opp-microvolt = <775000 775000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-546000000 {
+			opp-hz = /bits/ 64 <546000000>;
+			opp-microvolt = <743750 743750 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-448500000 {
+			opp-hz = /bits/ 64 <448500000>;
+			opp-microvolt = <712500 712500 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-342875000 {
+			opp-hz = /bits/ 64 <342875000>;
+			opp-microvolt = <687500 687500 1300000>;
+			clock-latency-ns = <140000>;
+		};
+	};
+
+	cpucl1_opp_table: opp-table-cpucl1 {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-1586000000 {
+			opp-hz = /bits/ 64 <1586000000>;
+			opp-microvolt = <1175000 1175000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-1482000000 {
+			opp-hz = /bits/ 64 <1482000000>;
+			opp-microvolt = <1112500 1112500 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-1352000000 {
+			opp-hz = /bits/ 64 <1352000000>;
+			opp-microvolt = <1050000 1050000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-1248000000 {
+			opp-hz = /bits/ 64 <1248000000>;
+			opp-microvolt = <1000000 1000000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-1144000000 {
+			opp-hz = /bits/ 64 <1144000000>;
+			opp-microvolt = <950000 950000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-1014000000 {
+			opp-hz = /bits/ 64 <1014000000>;
+			opp-microvolt = <900000 900000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-902200000 {
+			opp-hz = /bits/ 64 <902200000>;
+			opp-microvolt = <875000 875000 1300000>;
+			clock-latency-ns = <140000>;
+			opp-suspend;
+		};
+
+		opp-838500000 {
+			opp-hz = /bits/ 64 <838500000>;
+			opp-microvolt = <837500 837500 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-756600000 {
+			opp-hz = /bits/ 64 <756600000>;
+			opp-microvolt = <806250 806250 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-676000000 {
+			opp-hz = /bits/ 64 <676000000>;
+			opp-microvolt = <775000 775000 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-546000000 {
+			opp-hz = /bits/ 64 <546000000>;
+			opp-microvolt = <743750 743750 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-448500000 {
+			opp-hz = /bits/ 64 <448500000>;
+			opp-microvolt = <712500 712500 1300000>;
+			clock-latency-ns = <140000>;
+		};
+
+		opp-342875000 {
+			opp-hz = /bits/ 64 <342875000>;
+			opp-microvolt = <687500 687500 1300000>;
+			clock-latency-ns = <140000>;
+		};
+	};
+
+	gpu_opp_table: opp-table-gpu {
+		compatible = "operating-points-v2";
+
+		opp-1001000000 {
+			opp-hz = /bits/ 64 <1001000000>;
+			opp-microvolt = <1031250>;
+		};
+
+		opp-845000000 {
+			opp-hz = /bits/ 64 <845000000>;
+			opp-microvolt = <950000>;
+		};
+
+		opp-728000000 {
+			opp-hz = /bits/ 64 <728000000>;
+			opp-microvolt = <900000>;
+		};
+
+		opp-676000000 {
+			opp-hz = /bits/ 64 <676000000>;
+			opp-microvolt = <837500>;
+		};
+
+		opp-545000000 {
+			opp-hz = /bits/ 64 <545000000>;
+			opp-microvolt = <793750>;
+		};
+
+		opp-450000000 {
+			opp-hz = /bits/ 64 <450000000>;
+			opp-microvolt = <793750>;
+		};
+
+		opp-343000000 {
+			opp-hz = /bits/ 64 <343000000>;
+			opp-microvolt = <793750>;
+		};
+	};
+};
+
+&cpu0 {
+	cpu-supply = <&vdd_buck1>;
+	operating-points-v2 = <&cpucl0_opp_table>;
+};
+
+&cpu1 {
+	cpu-supply = <&vdd_buck1>;
+	operating-points-v2 = <&cpucl0_opp_table>;
+};
+
+&cpu2 {
+	cpu-supply = <&vdd_buck1>;
+	operating-points-v2 = <&cpucl0_opp_table>;
+};
+
+&cpu3 {
+	cpu-supply = <&vdd_buck1>;
+	operating-points-v2 = <&cpucl0_opp_table>;
+};
+
+&cpu4 {
+	cpu-supply = <&vdd_buck1>;
+	operating-points-v2 = <&cpucl1_opp_table>;
+};
+
+&cpu5 {
+	cpu-supply = <&vdd_buck1>;
+	operating-points-v2 = <&cpucl1_opp_table>;
+};
+
+&cpu6 {
+	cpu-supply = <&vdd_buck1>;
+	operating-points-v2 = <&cpucl1_opp_table>;
+};
+
+&cpu7 {
+	cpu-supply = <&vdd_buck1>;
+	operating-points-v2 = <&cpucl1_opp_table>;
+};
+
+&gpu {
+	mali-supply = <&vdd_buck2>;
+	operating-points-v2 = <&gpu_opp_table>;
+};

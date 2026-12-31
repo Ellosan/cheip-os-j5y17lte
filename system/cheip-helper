@@ -874,7 +874,12 @@ case "${1:-}" in
 		;;
 	i2cscan)
 		# read only: which addresses answer on every I2C bus (finding the
-		# light sensor); kept for the phone report
+		# light sensor); kept for the phone report. Not where the device's
+		# shell.env says no: on some phones asking every address jams a bus
+		if grep -qs '^export CHEIP_NO_I2CSCAN=1' /var/lib/cheip/shell.env; then
+			echo "no scan on this phone" > /var/log/cheip-i2c.txt
+			exit 0
+		fi
 		python3 - > /var/log/cheip-i2c.txt 2>&1 <<'PY' || true
 import fcntl, os, glob
 for dev in sorted(glob.glob("/dev/i2c-*")):

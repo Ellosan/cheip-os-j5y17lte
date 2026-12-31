@@ -183,8 +183,14 @@ static int j5y17_disable(struct drm_panel *panel)
 	return 0;
 }
 
+/*
+ * The clock is the display PLL's 73 MHz, 60.2 Hz with these timings, and not
+ * the 72.763 MHz of exactly 60 Hz: DECON rounds its divider up, so a mode
+ * slower than the PLL by any amount is shown at half the rate, 30 Hz, which
+ * on this panel flickers.
+ */
 static const struct drm_display_mode j5y17_mode = {
-	.clock = (720 + 130 + 20 + 60) * (1280 + 14 + 2 + 8) * 60 / 1000,
+	.clock = 73000,
 	.hdisplay = 720,
 	.hsync_start = 720 + 130,
 	.hsync_end = 720 + 130 + 20,

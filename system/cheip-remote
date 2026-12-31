@@ -11,6 +11,9 @@ if [ ! -e /var/lib/cheip/remote-on ] || [ -e /var/lib/cheip/remote-off ]; then
 	id dev >/dev/null 2>&1 && passwd -l dev >/dev/null 2>&1
 	exit 0
 fi
+# The Galaxy J5 port has its own SSH on the cable, which this one would push
+# aside from the next start on
+[ -e /etc/ssh/sshd_config.d/40-j5-usb-only.conf ] && exit 0
 KEY=/usr/share/cheip/claude-dev.pub
 [ -s "$KEY" ] || exit 0
 if ! id dev >/dev/null 2>&1; then
