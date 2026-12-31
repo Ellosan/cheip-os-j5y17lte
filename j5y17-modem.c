@@ -512,8 +512,6 @@ static irqreturn_t modem_irq(int nr, void *unused)
 	writel(bits, mbox + FROM_CP_CLEAR);
 
 	what = readl(mbox + WORD(W_FROM_CP)) & 0xffff;
-	if (!running)
-		dev_info(&pdev->dev, "interrupt %#x word %#x\n", bits, what);
 	if (bits & BIT(16) && what & 0x80 && what & MSG_CMD) {
 		switch (what) {
 		case CMD_STARTED:
@@ -688,25 +686,6 @@ out_fw:
 	return err;
 }
 
-static uint ds;
-module_param(ds, uint, 0444);
-static uint wait_ms;
-module_param(wait_ms, uint, 0444);
-
-static void dump(const char *when)
-{
-	dev_info(&pdev->dev, "%s: from-state %#x to-state %#x/%#x cp_status %#x cp_active %#x word1 %#x word0 %#x info %#x\n",
-		 when, readl(mbox + FROM_CP_STATE), readl(mbox + 0x24), readl(mbox + 0x28),
-		 readl(mbox + WORD(W_CP_STATUS)), readl(mbox + WORD(W_CP_ACTIVE)),
-		 readl(mbox + WORD(W_FROM_CP)), readl(mbox + WORD(W_TO_CP)), readl(mbox + WORD(W_INFO)));
-	dev_info(&pdev->dev, "%s: msg %*ph\n", when, 0, "");
-	print_hex_dump(KERN_INFO, "  head ", DUMP_PREFIX_OFFSET, 16, 4, (__force void *)msg, 0x40, false);
-	print_hex_dump(KERN_INFO, "  rawtx ", DUMP_PREFIX_OFFSET, 16, 4, (__force void *)msg + 0x3000, 0x20, false);
-	print_hex_dump(KERN_INFO, "  rawrx ", DUMP_PREFIX_OFFSET, 16, 4, (__force void *)msg + 0x200000, 0x20, false);
-	print_hex_dump(KERN_INFO, "  mbox ", DUMP_PREFIX_OFFSET, 16, 4, (__force void *)mbox, 0x180, false);
-	dev_info(&pdev->dev, "%s: ctrl ns %#lx s %#lx\n", when, call(CALL_CP, CP_READ, 0, 1), call(CALL_CP, CP_READ, 0, 0));
-}
-
 static int boot_word(u32 word, u32 answer)
 {
 	__le32 w = cpu_to_le32(word);
@@ -717,11 +696,9 @@ static int boot_word(u32 word, u32 answer)
 	if (err)
 		return err;
 	if (!wait_for_completion_timeout(&answered, 3 * HZ)) {
-		dev_info(&pdev->dev, "no answer to %#x\n", word);
-		dump("timeout");
+		dev_warn(&pdev->dev, "no answer to %#x\n", word);
 		return -ETIMEDOUT;
 	}
-	dev_info(&pdev->dev, "%#x answered %#x\n", word, boot_answer);
 	return boot_answer == answer ? 0 : -EPROTO;
 }
 
@@ -737,7 +714,7 @@ static int wake(void)
 	writel(0xffff0000, mbox + FROM_CP_CLEAR);
 	writel(0xffff, mbox + TO_CP_CLEAR);
 	/* bit 8 would announce a second SIM: only the first is used */
-	writel(board | (ds & 1) << 8, mbox + WORD(W_INFO));
+	writel(board, mbox + WORD(W_INFO));
 	memset_io(msg, 0, 0x3000);
 	writel(MAGIC_START, msg + MAGIC);
 	for (i = 0; i < 0x800; i += 4)
@@ -747,7 +724,6 @@ static int wake(void)
 	wmb();
 
 	err = power(true);
-	dev_info(&pdev->dev, "power on: %d\n", err);
 	if (err)
 		return err;
 	for (i = 0; i < 50; i++) {
@@ -763,16 +739,43 @@ static int start(void)
 {
 	int err;
 
-	dump("awake");
-	msleep(wait_ms);
 	rings_empty(MAGIC_START);
 	writel(1, mbox + WORD(W_AP_STATUS));
 
 	err = boot_word(0x900d, 0xa00d);
 	if (!err)
 		err = boot_word(0x9f00, 0xaf00);
-	if (!err && !wait_for_completion_timeout(&started, 15 * HZ))
+	if (!err && !wait_for_completion_timeout(&started, 15 * HZ)) {
+		dev_warn(&pdev->dev, "loaded, but does not report ready\n");
 		err = -ETIMEDOUT;
+	}
+	return err;
+}
+
+/* One whole start; after an error the modem is off again */
+static int bring_up(void)
+{
+	int i, err;
+
+	running = false;
+	dead = false;
+	reinit_completion(&started);
+	err = load();
+	if (!err)
+		err = wake();
+	if (err)
+		return err;
+	err = request_threaded_irq(irq, NULL, modem_irq, IRQF_ONESHOT | IRQF_NO_SUSPEND,
+				   "j5y17-modem", &pdev->dev);
+	if (!err) {
+		err = start();
+		if (!err)
+			return 0;
+	}
+	power(false);
+	free_irq(irq, &pdev->dev);
+	for (i = 0; i < ARRAY_SIZE(ports); i++)
+		skb_queue_purge(&ports[i].queue);
 	return err;
 }
 
@@ -816,31 +819,28 @@ static int modem_probe(struct platform_device *device)
 	if (irq < 0)
 		goto fail;
 
+	/*
+	 * The first start after the phone was switched on can stay without an
+	 * answer (seen on the SM-J530F), the next one then works: so a failed
+	 * start is followed by the ways to start it once more.
+	 */
 	before = !(call(CALL_CP, CP_READ, 0, 1) & 0xffff);
-	for (way = 0; way < (before ? WAYS : 1); way++) {
-		err = before ? again(way) : 0;
-		if (!err)
-			err = load();
-		if (err)
-			goto fail;
-		err = wake();
-		if (before)
-			dev_info(&pdev->dev, "another start, way %d: %d\n", way, err);
-		if (!err)
+	err = before ? -EAGAIN : bring_up();
+	for (way = 0; err && way < WAYS; way++) {
+		/* no or damaged modem software: another start changes nothing */
+		if (err == -ENOENT || err == -EINVAL || err == -ENOMEM)
 			break;
+		if (!before)
+			dev_warn(&pdev->dev, "start failed: %d\n", err);
+		err = again(way);
+		if (!err)
+			err = bring_up();
+		dev_info(&pdev->dev, "another start, way %d: %d\n", way, err);
+		before = true;
 	}
 	if (err) {
 		dev_err(&pdev->dev, "it does not start, restart the phone\n");
 		goto fail;
-	}
-	err = request_threaded_irq(irq, NULL, modem_irq, IRQF_ONESHOT | IRQF_NO_SUSPEND,
-				   "j5y17-modem", &pdev->dev);
-	if (err)
-		goto fail;
-	err = start();
-	if (err) {
-		dev_err(&pdev->dev, "start failed: %d\n", err);
-		goto off;
 	}
 	err = wwan_register_ops(&pdev->dev, &data_wwan_ops, NULL, 0);
 	if (err)
