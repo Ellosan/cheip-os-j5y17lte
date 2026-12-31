@@ -1,5 +1,4 @@
-"""As root on the phone, only reads: Samsung's voltage tables (ECT) and this
-chip's grade (ASV fuses)."""
+"""As root on the phone, only reads: Samsung's voltage tables (ECT)."""
 import functools, mmap, os, struct
 print = functools.partial(print, flush=True)
 f = os.open("/dev/mem", os.O_RDONLY | os.O_SYNC)
@@ -11,15 +10,6 @@ def mem(at, n):
     w.release(); v.release(); m.close(); return r
 d = mem(0x90000000, 0x14000)
 print(d[:4], d[4:8])
-w = struct.unpack("<8I", mem(0x100d9000, 32))
-bits = lambda word, at, n: w[word] >> at & (1 << n) - 1
-sg = lambda v: v - 16 if v > 7 else v
-info = {}
-for i, name in enumerate(("cpucl0", "cpucl1", "g3d", "mif", "int", "disp")):
-    word, at = i // 2, i % 2 * 16
-    info[name] = (bits(word, at, 4), sg(bits(word, at + 4, 4)), bits(word, at + 8, 2), bits(word, at + 10, 2), bits(word, at + 12, 4))
-ver, fused = bits(3, 0, 7), bits(3, 7, 1)
-print("table version", ver, "fused", fused, "group/modified/ssa10/ssa11/ssa0", info)
 u = lambda at: struct.unpack_from("<I", d, at)[0]
 def text(at):
     n = u(at) + 1; s = d[at + 4:at + 4 + n - 1].decode("ascii", "replace"); return s, at + 4 + (n + 3 & ~3)
@@ -39,6 +29,6 @@ for _ in range(nd):
         n = groups * levels
         if pv >= 3: v = [x * 6250 for x in d[o:o + n]]; o += n
         else: v = [u(o + 4 * i) for i in range(n)]; o += 4 * n
-        if t != min(ver, tables - 1): continue
+        print(" table", tv, "levels on", sum(map(bool, en)))
         for i in range(levels):
-            print(" t%d %8d kHz %s" % (tv, lv[i], "on " if en[i] else "off"), " ".join("%d" % (x // 1000) for x in v[i * groups:(i + 1) * groups]))
+            if en[i]: print(" t%d %8d kHz %s" % (tv, lv[i], "on " if en[i] else "off"), " ".join("%d" % (x // 1000) for x in v[i * groups:(i + 1) * groups]))
